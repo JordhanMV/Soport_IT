@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SqliteInventoryRepository } from '../../database/repository/sqlite-inventory-repository'
 import type { SupabaseAccount, SupabaseAccountsResult, SyncStatus } from '../../src/shared/types'
+import { isRlsSyncIdConflict } from './supabase-sync-errors'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
 const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_r2vL2edYpRsaHC0BrBEaBg_LiPOSbcm'
@@ -228,6 +229,8 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
 }
 
 async function resolveWorkspaceRole(client: SupabaseClient, workspaceId?: string): Promise<'admin' | 'editor'> {
+  const { data: userData, error: userError } = await client.auth.getUser()
+  if (userError || !userData.user) throw userError ?? new Error('La sesión ya no es válida.')
   let selectedWorkspaceId = workspaceId
   if (!selectedWorkspaceId) {
     const { data, error } = await client.rpc('ensure_user_workspace')
@@ -236,7 +239,7 @@ async function resolveWorkspaceRole(client: SupabaseClient, workspaceId?: string
     selectedWorkspaceId = data
   }
   const { data, error } = await client.from('workspace_members').select('role')
-    .eq('workspace_id', selectedWorkspaceId).maybeSingle()
+    .eq('workspace_id', selectedWorkspaceId).eq('user_id', userData.user.id).maybeSingle()
   if (error) throw error
   if (!data || (data.role !== 'admin' && data.role !== 'editor')) throw new Error('No tienes acceso al espacio de trabajo compartido.')
   return data.role
@@ -290,12 +293,21 @@ async function pushTable(
   if (!toPush.length) return
   const { error } = await client.from(table).upsert(toPush.map(map), { onConflict: 'id' })
   if (!error) return
-  if (!isRlsUsingConflict(error)) throw new Error(`No se pudieron guardar datos en ${table}: ${describeError(error)}`)
+  if (!isRlsSyncIdConflict(error)) throw new Error(`No se pudieron guardar datos en ${table}: ${describeError(error)}`)
+  const { data: isMember, error: membershipError } = await client.rpc('is_workspace_member', {
+    target_workspace: workspaceId,
+  })
+  if (membershipError) {
+    throw new Error(`No se pudo confirmar la pertenencia al espacio de trabajo: ${describeError(membershipError)}`)
+  }
+  if (isMember !== true) {
+    throw new Error(`Supabase rechazó guardar datos en ${table}: la cuenta actual no pertenece al espacio de trabajo seleccionado.`)
+  }
 
   for (const row of toPush) {
     const result = await client.from(table).upsert([map(row)], { onConflict: 'id' })
     if (!result.error) continue
-    if (!isRlsUsingConflict(result.error)) {
+    if (!isRlsSyncIdConflict(result.error)) {
       throw new Error(`No se pudo guardar un registro en ${table}: ${describeError(result.error)}`)
     }
 
@@ -331,14 +343,6 @@ function updateSnapshotReferences(
   for (const row of rows) {
     if (row[referenceColumn] === previousId) row[referenceColumn] = replacementId
   }
-}
-
-function isRlsUsingConflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const details = error as { code?: unknown; message?: unknown }
-  return details.code === '42501' &&
-    typeof details.message === 'string' &&
-    details.message.toLocaleLowerCase().includes('(using expression)')
 }
 
 async function pullTable(
