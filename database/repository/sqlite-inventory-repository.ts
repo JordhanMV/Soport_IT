@@ -140,6 +140,14 @@ export class SqliteInventoryRepository {
     return replacementId
   }
 
+  adoptRemoteAreaSyncId(localSyncId: string, remoteSyncId: string): void {
+    if (localSyncId === remoteSyncId) return
+    const existing = this.db.prepare<{ id: number }>('SELECT id FROM areas WHERE sync_id = ?').get(remoteSyncId)
+    if (existing) throw new Error('No se puede vincular el área: el identificador compartido ya pertenece a otra área local.')
+    const result = this.db.prepare('UPDATE areas SET sync_id = ? WHERE sync_id = ?').run(remoteSyncId, localSyncId)
+    if (result.changes !== 1) throw new Error('No se encontró el área local para vincularla con el registro compartido.')
+  }
+
   mergeRemote(entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes', rows: SyncRow[]): void {
     for (const row of rows) {
       const syncId = String(row.id)

@@ -277,8 +277,25 @@ async function pushTable(
   if (fetchError) throw new Error(`No se pudieron consultar ${table}: ${describeError(fetchError)}`)
   const remoteRows = parseRemoteRows(data)
   const remote = new Map((remoteRows ?? []).map((row) => [row.id, row]))
+  const adoptedRemoteIds = new Set<string>()
   if (naturalKey) {
     const keys = new Map(remoteRows.filter((row) => !row.deleted_at).map((row) => [normalizeKey(row[naturalKey]), row]))
+    if (entityType === 'areas' && naturalKey === 'name') {
+      for (const row of rows) {
+        if (row.syncDeleted || remote.has(String(row.syncId))) continue
+        const existing = keys.get(normalizeKey(row.name))
+        if (!existing || existing.id === String(row.syncId)) continue
+
+        const previousId = String(row.syncId)
+        repository.adoptRemoteAreaSyncId(previousId, existing.id)
+        row.syncId = existing.id
+        row.name = existing.name
+        row.syncUpdatedAt = existing.updated_at
+        updateSnapshotReferences(snapshot, 'areas', previousId, existing.id)
+        repository.mergeRemote('areas', [existing])
+        adoptedRemoteIds.add(existing.id)
+      }
+    }
     const conflict = rows.find((row) => {
       if (row.syncDeleted || remote.has(String(row.syncId))) return false
       const existing = keys.get(normalizeKey(row[naturalKey]))
@@ -288,7 +305,7 @@ async function pushTable(
       throw new Error(`Conflicto en ${table}: "${String(conflict[naturalKey])}" ya existe en el espacio compartido. Renombra o resuelve el registro duplicado y vuelve a sincronizar.`)
     }
   }
-  const toPush = rows.filter((row) => !row.syncDeleted && (!remote.has(String(row.syncId)) ||
+  const toPush = rows.filter((row) => !row.syncDeleted && !adoptedRemoteIds.has(String(row.syncId)) && (!remote.has(String(row.syncId)) ||
     Date.parse(String(row.syncUpdatedAt)) >= Date.parse(String(remote.get(String(row.syncId))?.updated_at ?? 0))))
   if (!toPush.length) return
   const { error } = await client.from(table).upsert(toPush.map(map), { onConflict: 'id' })

@@ -101,6 +101,46 @@ describe('SQLite local repository', () => {
     repository.close()
   })
 
+  it('adopts a shared area ID while preserving its assigned people', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-area-sync-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const area = repository.saveArea('Contabilidad')
+    repository.savePerson({ name: 'Mariana López', email: '', phone: '', areaId: area.id, status: 'Activo' })
+    const localSyncId = String(repository.syncSnapshot().areas[0].syncId)
+    const remoteSyncId = 'shared-contabilidad'
+    const remoteUpdatedAt = new Date().toISOString()
+
+    repository.adoptRemoteAreaSyncId(localSyncId, remoteSyncId)
+    repository.mergeRemote('areas', [{
+      id: remoteSyncId, name: 'Contabilidad', updated_at: remoteUpdatedAt, deleted_at: null,
+    }])
+    const snapshot = repository.syncSnapshot()
+
+    expect(snapshot.areas).toHaveLength(1)
+    expect(snapshot.areas[0]).toMatchObject({ syncId: remoteSyncId, name: 'Contabilidad' })
+    expect(snapshot.people[0].areaSyncId).toBe(remoteSyncId)
+    expect(repository.listPeople()[0]).toMatchObject({ name: 'Mariana López', areaName: 'Contabilidad' })
+    repository.close()
+  })
+
+  it('does not adopt an area ID already used by another local area', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-area-sync-collision-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const localArea = repository.saveArea('Contabilidad')
+    repository.mergeRemote('areas', [{
+      id: 'shared-other-area', name: 'Finanzas', updated_at: new Date().toISOString(), deleted_at: null,
+    }])
+    const localSyncId = String(repository.syncSnapshot().areas.find((row) => row.name === 'Contabilidad')?.syncId)
+
+    expect(() => repository.adoptRemoteAreaSyncId(localSyncId, 'shared-other-area'))
+      .toThrow('el identificador compartido ya pertenece a otra área local')
+    expect(repository.syncSnapshot().areas).toHaveLength(2)
+    expect(repository.listAreas().find((area) => area.id === localArea.id)?.name).toBe('Contabilidad')
+    repository.close()
+  })
+
   it('persists printers and monitors as equipment types', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'inventory-device-types-test-'))
     temporaryFolders.push(folder)
