@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SqliteInventoryRepository } from '../../database/repository/sqlite-inventory-repository'
 import type { SupabaseAccount, SupabaseAccountsResult, SyncStatus } from '../../src/shared/types'
-import { isRlsSyncIdConflict } from './supabase-sync-errors'
+import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-sync-errors'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
 const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_r2vL2edYpRsaHC0BrBEaBg_LiPOSbcm'
@@ -310,22 +310,29 @@ async function pushTable(
   if (!toPush.length) return
   const { error } = await client.from(table).upsert(toPush.map(map), { onConflict: 'id' })
   if (!error) return
-  if (!isRlsSyncIdConflict(error)) throw new Error(`No se pudieron guardar datos en ${table}: ${describeError(error)}`)
-  const { data: isMember, error: membershipError } = await client.rpc('is_workspace_member', {
-    target_workspace: workspaceId,
-  })
-  if (membershipError) {
-    throw new Error(`No se pudo confirmar la pertenencia al espacio de trabajo: ${describeError(membershipError)}`)
+  const initialRlsConflict = isRlsSyncIdConflict(error)
+  const initialAssetTagConflict = entityType === 'equipment' && isEquipmentAssetTagConflict(error)
+  if (!initialRlsConflict && !initialAssetTagConflict) {
+    throw new Error(`No se pudieron guardar datos en ${table}: ${describeError(error)}`)
   }
-  if (isMember !== true) {
-    throw new Error(`Supabase rechazó guardar datos en ${table}: la cuenta actual no pertenece al espacio de trabajo seleccionado.`)
+  let membershipVerified = false
+  if (initialRlsConflict) {
+    await assertWorkspaceMembership(client, workspaceId, table)
+    membershipVerified = true
   }
 
   for (const row of toPush) {
     const result = await client.from(table).upsert([map(row)], { onConflict: 'id' })
     if (!result.error) continue
+    if (entityType === 'equipment' && isEquipmentAssetTagConflict(result.error)) {
+      throw equipmentAssetTagConflict(row)
+    }
     if (!isRlsSyncIdConflict(result.error)) {
       throw new Error(`No se pudo guardar un registro en ${table}: ${describeError(result.error)}`)
+    }
+    if (!membershipVerified) {
+      await assertWorkspaceMembership(client, workspaceId, table)
+      membershipVerified = true
     }
 
     const previousId = String(row.syncId)
@@ -334,9 +341,28 @@ async function pushTable(
     updateSnapshotReferences(snapshot, entityType, previousId, replacementId)
     const retry = await client.from(table).upsert([map(row)], { onConflict: 'id' })
     if (retry.error) {
+      if (entityType === 'equipment' && isEquipmentAssetTagConflict(retry.error)) {
+        throw equipmentAssetTagConflict(row)
+      }
       throw new Error(`No se pudo guardar el registro de ${table} tras renovar su identificador local: ${describeError(retry.error)}`)
     }
   }
+}
+
+async function assertWorkspaceMembership(client: SupabaseClient, workspaceId: string, table: string): Promise<void> {
+  const { data: isMember, error } = await client.rpc('is_workspace_member', { target_workspace: workspaceId })
+  if (error) {
+    throw new Error(`No se pudo confirmar la pertenencia al espacio de trabajo: ${describeError(error)}`)
+  }
+  if (isMember !== true) {
+    throw new Error(`Supabase rechazó guardar datos en ${table}: la cuenta actual no pertenece al espacio de trabajo seleccionado.`)
+  }
+}
+
+function equipmentAssetTagConflict(row: SyncRow): Error {
+  return new Error(
+    `Conflicto en equipment: el código "${String(row.assetTag)}" ya existe en el espacio compartido. Verifica si es el mismo equipo antes de cambiarlo.`,
+  )
 }
 
 function updateSnapshotReferences(
