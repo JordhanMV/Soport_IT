@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, supabaseConfigError } from './supabase'
-import type { PortalData, Section } from './types'
+import type { EquipmentRecord, EquipmentUpdateResult, PersonRecord, PortalData, Section } from './types'
 
 const sectionLabels: Record<Section, string> = {
   equipment: 'Equipos',
@@ -12,6 +12,10 @@ const sectionLabels: Record<Section, string> = {
 
 const emptyData: PortalData = { areas: [], people: [], equipment: [], pendingNotes: [] }
 
+type SelectedDetail =
+  | { kind: 'equipment'; record: EquipmentRecord }
+  | { kind: 'person'; record: PersonRecord }
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -21,8 +25,10 @@ export function App() {
   const [data, setData] = useState<PortalData>(emptyData)
   const [dataLoading, setDataLoading] = useState(false)
   const [dataError, setDataError] = useState('')
-  const [maintenanceError, setMaintenanceError] = useState('')
+  const [equipmentUpdateError, setEquipmentUpdateError] = useState('')
   const [updatingEquipment, setUpdatingEquipment] = useState<string | null>(null)
+  const [selectedDetail, setSelectedDetail] = useState<SelectedDetail | null>(null)
+  const [ipDraft, setIpDraft] = useState('')
   const [section, setSection] = useState<Section>('equipment')
   const [search, setSearch] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -118,15 +124,44 @@ export function App() {
     if (error) setAuthError(error.message)
   }
 
+  function showEquipment(item: EquipmentRecord) {
+    setSelectedDetail({ kind: 'equipment', record: item })
+    setIpDraft(item.ip_address)
+    setEquipmentUpdateError('')
+  }
+
+  function showPerson(item: PersonRecord) {
+    setSelectedDetail({ kind: 'person', record: item })
+    setEquipmentUpdateError('')
+  }
+
+  function applyEquipmentUpdate(id: string, result: EquipmentUpdateResult) {
+    setData((current) => ({
+      ...current,
+      equipment: current.equipment.map((equipment) => equipment.id === id
+        ? {
+          ...equipment,
+          ip_address: result.ip_address,
+          maintenance_done: result.maintenance_done,
+          last_maintenance_date: result.last_maintenance_date,
+        }
+        : equipment),
+    }))
+    setSelectedDetail((current) => current?.kind === 'equipment' && current.record.id === id
+      ? { kind: 'equipment', record: { ...current.record, ...result } }
+      : current)
+    setIpDraft(result.ip_address)
+  }
+
   async function updateMaintenance(item: PortalData['equipment'][number], maintenanceDone: boolean) {
     if (!supabase) {
-      setMaintenanceError('No está disponible la conexión con Supabase.')
+      setEquipmentUpdateError('No está disponible la conexión con Supabase.')
       return
     }
-    setMaintenanceError('')
+    setEquipmentUpdateError('')
     setUpdatingEquipment(item.id)
     try {
-      const { data: result, error } = await supabase.functions.invoke<PortalData['equipment'][number]>(
+      const { data: result, error } = await supabase.functions.invoke<EquipmentUpdateResult>(
         'inventory-maintenance-update',
         {
           body: {
@@ -139,22 +174,47 @@ export function App() {
         },
       )
       if (error) throw error
-      if (!result || result.id !== item.id || typeof result.maintenance_done !== 'boolean' ||
+      if (!result || result.id !== item.id || typeof result.ip_address !== 'string' ||
+        typeof result.maintenance_done !== 'boolean' ||
         (result.last_maintenance_date !== null && typeof result.last_maintenance_date !== 'string')) {
         throw new Error('El servidor devolvió una actualización de mantenimiento no válida.')
       }
-      setData((current) => ({
-        ...current,
-        equipment: current.equipment.map((equipment) => equipment.id === item.id
-          ? {
-            ...equipment,
-            maintenance_done: result.maintenance_done,
-            last_maintenance_date: result.last_maintenance_date,
-          }
-          : equipment),
-      }))
+      applyEquipmentUpdate(item.id, result)
     } catch (error) {
-      setMaintenanceError(errorMessage(error))
+      setEquipmentUpdateError(errorMessage(error))
+    } finally {
+      setUpdatingEquipment(null)
+    }
+  }
+
+  async function saveEquipmentIp() {
+    if (selectedDetail?.kind !== 'equipment') return
+    if (!supabase) {
+      setEquipmentUpdateError('No está disponible la conexión con Supabase.')
+      return
+    }
+    const item = selectedDetail.record
+    const ipAddress = ipDraft.trim()
+    if (ipAddress.length > 255) {
+      setEquipmentUpdateError('La dirección IP no puede superar 255 caracteres.')
+      return
+    }
+    setEquipmentUpdateError('')
+    setUpdatingEquipment(item.id)
+    try {
+      const { data: result, error } = await supabase.functions.invoke<EquipmentUpdateResult>(
+        'inventory-maintenance-update',
+        { body: { equipmentId: item.id, ipAddress } },
+      )
+      if (error) throw error
+      if (!result || result.id !== item.id || typeof result.ip_address !== 'string' ||
+        typeof result.maintenance_done !== 'boolean' ||
+        (result.last_maintenance_date !== null && typeof result.last_maintenance_date !== 'string')) {
+        throw new Error('El servidor devolvió una actualización de equipo no válida.')
+      }
+      applyEquipmentUpdate(item.id, result)
+    } catch (error) {
+      setEquipmentUpdateError(errorMessage(error))
     } finally {
       setUpdatingEquipment(null)
     }
@@ -186,6 +246,15 @@ export function App() {
 
   const areaNames = new Map(data.areas.map((area) => [area.id, area.name]))
   const peopleById = new Map(data.people.map((person) => [person.id, person]))
+  const selectedEquipmentPerson = selectedDetail?.kind === 'equipment'
+    ? peopleById.get(selectedDetail.record.person_id ?? '')
+    : undefined
+  const selectedEquipmentArea = selectedEquipmentPerson?.area_id
+    ? areaNames.get(selectedEquipmentPerson.area_id) || '—'
+    : '—'
+  const assignedEquipment = selectedDetail?.kind === 'person'
+    ? data.equipment.filter((item) => item.person_id === selectedDetail.record.id)
+    : []
   const normalizedSearch = search.trim().toLocaleLowerCase()
 
   return <div className="portal-shell">
@@ -238,13 +307,14 @@ export function App() {
         </div>
 
         {dataError && <p className="error-banner" role="alert">{dataError}</p>}
-        {maintenanceError && <p className="error-banner" role="alert">{maintenanceError}</p>}
+        {equipmentUpdateError && !selectedDetail && <p className="error-banner" role="alert">{equipmentUpdateError}</p>}
         {dataLoading ? <div className="table-state"><span className="loader" />Cargando inventario…</div> : <div className="table-scroll">
           {section === 'equipment' && <table><thead><tr><th>Identificador</th><th>Tipo</th><th>Dirección IP</th><th>Persona asignada</th><th>Área</th><th>Mantenimiento</th><th>Estado</th></tr></thead>
             <tbody>{data.equipment.filter((item) => matches([item.asset_tag, item.ip_address, item.device_type, item.status, item.maintenance_done ? 'realizado' : 'pendiente', peopleById.get(item.person_id ?? '')?.name], normalizedSearch)).map((item) => {
               const person = peopleById.get(item.person_id ?? '')
               return <tr key={item.id}>
-                <td className="emphasis">{item.asset_tag}</td><td>{item.device_type}</td><td>{item.ip_address || '—'}</td>
+                <td className="emphasis"><button className="record-link" type="button" onClick={() => showEquipment(item)}>{item.asset_tag}</button></td>
+                <td>{item.device_type}</td><td>{item.ip_address || '—'}</td>
                 <td>{person?.name || 'Sin asignar'}</td><td>{person?.area_id ? areaNames.get(person.area_id) || '—' : '—'}</td>
                 <td>
                   <select
@@ -262,7 +332,10 @@ export function App() {
               </tr>
             })}</tbody></table>}
           {section === 'people' && <table><thead><tr><th>Nombre</th><th>Correo</th><th>Área</th><th>Estado</th></tr></thead>
-            <tbody>{data.people.filter((item) => matches([item.name, item.email, item.status, item.area_id ? areaNames.get(item.area_id) : ''], normalizedSearch)).map((item) => <tr key={item.id}><td className="emphasis">{item.name}</td><td>{item.email || '—'}</td><td>{item.area_id ? areaNames.get(item.area_id) || '—' : '—'}</td><td><StatusPill value={item.status} /></td></tr>)}</tbody></table>}
+            <tbody>{data.people.filter((item) => matches([item.name, item.email, item.status, item.area_id ? areaNames.get(item.area_id) : ''], normalizedSearch)).map((item) => <tr key={item.id}>
+              <td className="emphasis"><button className="record-link" type="button" onClick={() => showPerson(item)}>{item.name}</button></td>
+              <td>{item.email || '—'}</td><td>{item.area_id ? areaNames.get(item.area_id) || '—' : '—'}</td><td><StatusPill value={item.status} /></td>
+            </tr>)}</tbody></table>}
           {section === 'areas' && <table><thead><tr><th>Área</th><th>Personas</th><th>Equipos asignados</th></tr></thead>
             <tbody>{data.areas.filter((area) => matches([area.name], normalizedSearch)).map((area) => {
               const people = data.people.filter((person) => person.area_id === area.id)
@@ -274,8 +347,66 @@ export function App() {
           {visibleCount(section, data, normalizedSearch, areaNames, peopleById) === 0 && <div className="empty-state">No hay registros para mostrar.</div>}
         </div>}
       </section>
-      <footer>El estado del mantenimiento se puede actualizar aquí o desde la aplicación de inventario.</footer>
+      <footer>La dirección IP y el mantenimiento se pueden actualizar aquí o desde la aplicación de inventario.</footer>
     </main>
+    {selectedDetail && <div className="modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) setSelectedDetail(null)
+    }}>
+      <section className="record-dialog" role="dialog" aria-modal="true" aria-labelledby="record-dialog-title">
+        <div className="dialog-heading">
+          <div>
+            <p className="eyebrow">{selectedDetail.kind === 'equipment' ? 'DETALLES DEL EQUIPO' : 'DETALLES DE LA PERSONA'}</p>
+            <h2 id="record-dialog-title">{selectedDetail.kind === 'equipment' ? selectedDetail.record.asset_tag : selectedDetail.record.name}</h2>
+          </div>
+          <button className="dialog-close" type="button" aria-label="Cerrar ventana" onClick={() => setSelectedDetail(null)}>×</button>
+        </div>
+        {selectedDetail.kind === 'equipment' ? <>
+          <DetailGrid items={[
+            ['Tipo de equipo', selectedDetail.record.device_type],
+            ['Marca', selectedDetail.record.laptop_brand],
+            ['Procesador', selectedDetail.record.processor],
+            ['Memoria RAM', selectedDetail.record.memory_gb === null ? null : `${selectedDetail.record.memory_gb} GB`],
+            ['Tarjeta gráfica', selectedDetail.record.graphics_card],
+            ['Almacenamiento', selectedDetail.record.disk_capacity_gb === null
+              ? selectedDetail.record.disk_type
+              : `${selectedDetail.record.disk_capacity_gb} GB${selectedDetail.record.disk_type ? ` ${selectedDetail.record.disk_type}` : ''}`],
+            ['Sistema operativo', selectedDetail.record.operating_system],
+            ['Persona asignada', selectedEquipmentPerson?.name],
+            ['Área', selectedEquipmentArea],
+            ['Mantenimiento', selectedDetail.record.maintenance_done
+              ? `Realizado${selectedDetail.record.last_maintenance_date ? ` — ${formatDate(selectedDetail.record.last_maintenance_date)}` : ''}`
+              : 'Pendiente'],
+            ['Estado', selectedDetail.record.status],
+            ['Notas', selectedDetail.record.notes],
+          ]} />
+          <form className="ip-editor" onSubmit={(event) => { event.preventDefault(); void saveEquipmentIp() }}>
+            <label htmlFor="equipment-ip">Dirección IP</label>
+            <div className="ip-editor-controls">
+              <input id="equipment-ip" value={ipDraft} onChange={(event) => setIpDraft(event.target.value)} placeholder="Ej. 192.168.1.25" maxLength={255} disabled={updatingEquipment !== null} />
+              <button className="primary-button" type="submit" disabled={updatingEquipment !== null}>
+                {updatingEquipment === selectedDetail.record.id ? 'Guardando…' : 'Guardar IP'}
+              </button>
+            </div>
+          </form>
+        </> : <>
+          <DetailGrid items={[
+            ['Correo', selectedDetail.record.email],
+            ['Teléfono', selectedDetail.record.phone],
+            ['Área', selectedDetail.record.area_id ? areaNames.get(selectedDetail.record.area_id) : null],
+            ['Estado', selectedDetail.record.status],
+          ]} />
+          <section className="assigned-equipment">
+            <h3>Equipos asignados</h3>
+            {assignedEquipment.length
+              ? <ul>{assignedEquipment.map((item) => (
+                <li key={item.id}><strong>{item.asset_tag}</strong><span>{item.device_type} · IP: {item.ip_address || 'Sin IP'}</span></li>
+              ))}</ul>
+              : <p>Esta persona no tiene equipos asignados.</p>}
+          </section>
+        </>}
+        {equipmentUpdateError && <p className="error-banner dialog-error" role="alert">{equipmentUpdateError}</p>}
+      </section>
+    </div>}
   </div>
 }
 
@@ -298,6 +429,12 @@ function StatusPill({ value }: { value: string }) {
       ? 'status-pill muted'
       : 'status-pill pending'
   return <span className={style}>{value}</span>
+}
+
+function DetailGrid({ items }: { items: Array<[string, string | number | null | undefined]> }) {
+  return <dl className="detail-grid">{items.map(([label, value]) => (
+    <div key={label}><dt>{label}</dt><dd>{value === null || value === undefined || value === '' ? '—' : value}</dd></div>
+  ))}</dl>
 }
 
 function MessagePage({ title, message }: { title: string; message: string }) {

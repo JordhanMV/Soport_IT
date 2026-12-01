@@ -39,15 +39,33 @@ Deno.serve(async (request) => {
   }
   if (!isRecord(body) ||
     typeof body.equipmentId !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.equipmentId) ||
-    typeof body.maintenanceDone !== 'boolean') {
-    return json({ message: 'A valid equipment ID and maintenance status are required.' }, 400)
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.equipmentId)) {
+    return json({ message: 'A valid equipment ID is required.' }, 400)
   }
 
-  const lastMaintenanceDate = body.maintenanceDone ? body.lastMaintenanceDate : null
-  if (lastMaintenanceDate !== null &&
-    (typeof lastMaintenanceDate !== 'string' || !isDateOnly(lastMaintenanceDate))) {
-    return json({ message: 'The maintenance date is invalid.' }, 400)
+  const updates: Record<string, string | boolean | null> = { updated_at: new Date().toISOString() }
+  const hasMaintenanceUpdate = Object.prototype.hasOwnProperty.call(body, 'maintenanceDone')
+  const hasIpUpdate = Object.prototype.hasOwnProperty.call(body, 'ipAddress')
+  if (!hasMaintenanceUpdate && !hasIpUpdate) {
+    return json({ message: 'Provide a maintenance status or an IP address to update.' }, 400)
+  }
+  if (hasMaintenanceUpdate) {
+    if (typeof body.maintenanceDone !== 'boolean') {
+      return json({ message: 'The maintenance status must be a boolean.' }, 400)
+    }
+    const lastMaintenanceDate = body.maintenanceDone ? body.lastMaintenanceDate ?? null : null
+    if (lastMaintenanceDate !== null &&
+      (typeof lastMaintenanceDate !== 'string' || !isDateOnly(lastMaintenanceDate))) {
+      return json({ message: 'The maintenance date is invalid.' }, 400)
+    }
+    updates.maintenance_done = body.maintenanceDone
+    updates.last_maintenance_date = lastMaintenanceDate
+  }
+  if (hasIpUpdate) {
+    if (typeof body.ipAddress !== 'string' || body.ipAddress.trim().length > 255) {
+      return json({ message: 'The IP address must be text with at most 255 characters.' }, 400)
+    }
+    updates.ip_address = body.ipAddress.trim()
   }
 
   const { data: membership, error: membershipError } = await adminClient
@@ -64,15 +82,11 @@ Deno.serve(async (request) => {
 
   const { data: equipment, error: updateError } = await adminClient
     .from('equipment')
-    .update({
-      maintenance_done: body.maintenanceDone,
-      last_maintenance_date: lastMaintenanceDate,
-      updated_at: new Date().toISOString(),
-    })
+    .update(updates)
     .eq('id', body.equipmentId)
     .eq('workspace_id', membership.workspace_id)
     .is('deleted_at', null)
-    .select('id,maintenance_done,last_maintenance_date')
+    .select('id,ip_address,maintenance_done,last_maintenance_date')
     .maybeSingle()
   if (updateError) return json({ message: updateError.message }, 500)
   if (!equipment) return json({ message: 'The equipment was not found in your workspace.' }, 404)

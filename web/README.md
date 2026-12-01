@@ -1,10 +1,11 @@
 # Portal web de inventario
 
 Portal publicado como sitio estático en GitHub Pages. El usuario inicia sesión
-con una cuenta Supabase que pertenezca a un espacio de trabajo. Se puede
-actualizar el estado del mantenimiento de los equipos; el resto del inventario
-es de solo lectura. Las claves `service_role` solo se usan en las Edge Functions
-y nunca se compilan en el sitio web.
+con una cuenta Supabase que pertenezca a un espacio de trabajo. Se pueden
+consultar detalles de equipos y personas, y actualizar la IP y el mantenimiento
+de los equipos; el resto del inventario es de solo lectura. Las claves
+`service_role` solo se usan en las Edge Functions y nunca se compilan en el sitio
+web.
 
 ## Desarrollo local
 
@@ -35,6 +36,7 @@ npm run dev:web
 
 Las funciones validan la sesión y pertenencia al espacio. `inventory-read`
 devuelve únicamente equipos, personas, áreas y pendientes de ese espacio.
-`inventory-maintenance-update` solo permite a sus miembros cambiar el estado y
-la fecha del mantenimiento de un equipo. La aplicación de escritorio recibe
-esos cambios al sincronizar. El portal no lee el gestor local de contraseñas.
+`inventory-maintenance-update` solo permite a los miembros cambiar la IP y el
+estado o fecha de mantenimiento de un equipo de su espacio. La aplicación de
+escritorio recibe esos cambios al sincronizar. El portal no lee el gestor local
+de contraseñas.
