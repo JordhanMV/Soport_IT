@@ -6,6 +6,7 @@ on:
     paths:
       - 'web/**'
       - 'supabase/functions/inventory-read/**'
+      - 'supabase/functions/inventory-maintenance-update/**'
       - 'package.json'
       - 'package-lock.json'
       - 'supabase/config.toml'

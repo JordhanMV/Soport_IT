@@ -45,7 +45,7 @@ Deno.serve(async (request) => {
     const [areas, people, equipment, pendingNotes] = await Promise.all([
       fetchWorkspaceRows(adminClient, 'areas', 'id,name', membership.workspace_id, 'name'),
       fetchWorkspaceRows(adminClient, 'people', 'id,name,email,status,area_id', membership.workspace_id, 'name'),
-      fetchWorkspaceRows(adminClient, 'equipment', 'id,asset_tag,device_type,ip_address,status,person_id', membership.workspace_id, 'asset_tag'),
+      fetchWorkspaceRows(adminClient, 'equipment', 'id,asset_tag,device_type,ip_address,status,person_id,maintenance_done,last_maintenance_date', membership.workspace_id, 'asset_tag'),
       fetchWorkspaceRows(adminClient, 'pending_notes', 'id,title,content,completed', membership.workspace_id, 'created_at'),
     ])
     return json({ areas, people, equipment, pendingNotes }, 200)

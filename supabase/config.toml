@@ -3,3 +3,6 @@ verify_jwt = true
 
 [functions.inventory-read]
 verify_jwt = true
+
+[functions.inventory-maintenance-update]
+verify_jwt = true

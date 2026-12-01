@@ -18,6 +18,8 @@ export interface EquipmentRecord {
   ip_address: string
   status: string
   person_id: string | null
+  maintenance_done: boolean
+  last_maintenance_date: string | null
 }
 
 export interface PendingNoteRecord {

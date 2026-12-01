@@ -1,9 +1,10 @@
 # Portal web de inventario
 
-Portal de solo lectura publicado como sitio estático en GitHub Pages. El usuario
-inicia sesión con una cuenta Supabase que pertenezca a un espacio de trabajo.
-La clave `service_role` solo se usa dentro de la Edge Function
-`inventory-read`; nunca se compila en el sitio web.
+Portal publicado como sitio estático en GitHub Pages. El usuario inicia sesión
+con una cuenta Supabase que pertenezca a un espacio de trabajo. Se puede
+actualizar el estado del mantenimiento de los equipos; el resto del inventario
+es de solo lectura. Las claves `service_role` solo se usan en las Edge Functions
+y nunca se compilan en el sitio web.
 
 ## Desarrollo local
 
@@ -22,6 +23,7 @@ npm run dev:web
 
    ```powershell
    npx --yes supabase@latest functions deploy inventory-read
+   npx --yes supabase@latest functions deploy inventory-maintenance-update
    ```
 
 3. En **Settings → Pages**, elige **GitHub Actions** como fuente.
@@ -31,6 +33,8 @@ npm run dev:web
    `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY` en **Settings → Secrets and
    variables → Actions → Variables**. Nunca pongas la `service_role` en el sitio.
 
-La Edge Function valida la sesión del usuario, comprueba su membresía y solo
-devuelve equipos, personas, áreas y pendientes de su espacio. No ofrece rutas
-para modificar datos y no lee el gestor local de contraseñas.
+Las funciones validan la sesión y pertenencia al espacio. `inventory-read`
+devuelve únicamente equipos, personas, áreas y pendientes de ese espacio.
+`inventory-maintenance-update` solo permite a sus miembros cambiar el estado y
+la fecha del mantenimiento de un equipo. La aplicación de escritorio recibe
+esos cambios al sincronizar. El portal no lee el gestor local de contraseñas.
