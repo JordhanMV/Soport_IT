@@ -25,6 +25,8 @@ export const inventoryApi = {
   supabaseStatus: () => window.inventory.supabaseStatus(),
   supabaseSignIn: (email: string, password: string) => window.inventory.supabaseSignIn(email, password),
   supabaseSignUp: (email: string, password: string) => window.inventory.supabaseSignUp(email, password),
+  supabaseInviteMember: (email: string) => window.inventory.supabaseInviteMember(email),
+  supabaseListAccounts: () => window.inventory.supabaseListAccounts(),
   supabaseSignOut: () => window.inventory.supabaseSignOut(),
   supabaseSync: () => window.inventory.supabaseSync(),
 }

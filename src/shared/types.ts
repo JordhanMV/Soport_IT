@@ -33,6 +33,7 @@ export interface Equipment {
   areaName: string | null
   deviceType: 'Laptop' | 'Escritorio' | 'Impresora' | 'Monitor'
   laptopBrand: string
+  ipAddress: string
   processor: string
   memoryGb: number | null
   graphicsCard: string
@@ -90,12 +91,25 @@ export interface DashboardSummary {
 export interface SyncStatus {
   state: 'idle' | 'signed-out' | 'signed-in' | 'syncing' | 'synced' | 'error'
   email?: string
+  role?: 'admin' | 'editor'
   message?: string
   synchronizedAt?: string
 }
 
+export interface SupabaseAccount {
+  id: string
+  email: string | null
+  createdAt: string
+  lastSignInAt: string | null
+  emailConfirmedAt: string | null
+}
+
+export type SupabaseAccountsResult =
+  | { state: 'success'; accounts: SupabaseAccount[] }
+  | { state: 'error'; message: string }
+
 export type PersonInput = Pick<Person, 'name' | 'email' | 'phone' | 'areaId' | 'status'>
-export type EquipmentInput = Pick<Equipment, 'assetTag' | 'personId' | 'deviceType' | 'laptopBrand' | 'processor' | 'memoryGb' | 'graphicsCard' | 'diskCapacityGb' | 'diskType' | 'operatingSystem' | 'maintenanceDone' | 'lastMaintenanceDate' | 'status' | 'notes'>
+export type EquipmentInput = Pick<Equipment, 'assetTag' | 'personId' | 'deviceType' | 'laptopBrand' | 'ipAddress' | 'processor' | 'memoryGb' | 'graphicsCard' | 'diskCapacityGb' | 'diskType' | 'operatingSystem' | 'maintenanceDone' | 'lastMaintenanceDate' | 'status' | 'notes'>
 export type ComponentInput = Pick<InventoryComponent, 'name' | 'category' | 'brand' | 'model' | 'serialNumber' | 'equipmentId'>
 export type PasswordInput = Pick<PasswordEntry, 'title' | 'username' | 'password' | 'url' | 'notes'>
 export type PendingNoteInput = Pick<PendingNote, 'title' | 'content' | 'completed'>

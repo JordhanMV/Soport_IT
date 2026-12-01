@@ -52,8 +52,8 @@ export function Shell({ children }: PropsWithChildren) {
             ))}
           </nav>
           <div className="sidebar-note">
-            <strong>Almacenamiento protegido</strong>
-            <span>Los datos se guardan en este equipo y no se envían a la nube.</span>
+            <strong>Inventario de equipo</strong>
+            <span>Los cambios se conservan localmente y se sincronizan con las cuentas autorizadas.</span>
           </div>
         </aside>
         <main className="main-content">

@@ -1,7 +1,7 @@
 import type { Equipment, Person } from '../../src/shared/types'
 
 type EquipmentReportRecord = Pick<Equipment,
-  'assetTag' | 'personName' | 'areaName' | 'deviceType' | 'laptopBrand' | 'processor' |
+  'assetTag' | 'personName' | 'areaName' | 'deviceType' | 'laptopBrand' | 'ipAddress' | 'processor' |
   'memoryGb' | 'graphicsCard' | 'diskCapacityGb' | 'diskType' | 'operatingSystem' |
   'maintenanceDone' | 'lastMaintenanceDate' | 'status' | 'componentCount'
 >
@@ -18,6 +18,7 @@ export function generateInventoryReportHtml(people: PersonReportRecord[], equipm
         <dl>
           ${detail('Área', item.areaName)}
           ${detail('Tipo', item.laptopBrand ? `${item.deviceType} — ${item.laptopBrand}` : item.deviceType)}
+          ${detail('Dirección IP', item.ipAddress)}
           ${detail('Persona asignada', item.personName)}
           ${detail('Procesador', item.processor)}
           ${detail('Memoria RAM', item.memoryGb === null ? null : `${item.memoryGb} GB`)}

@@ -94,6 +94,13 @@ button, input, select, textarea { font: inherit; }
 .online-dot { width:8px; height:8px; background:#12a76c; border-radius:50%; box-shadow:0 0 0 3px #12a76c1c; }
 .sync-login { grid-template-columns:1fr; }
 .sync-account { color:var(--muted); font-size:13px; }
+.invite-form { display:flex; align-items:flex-end; gap:9px; margin:16px 0; }
+.invite-form .form-field { flex:1; }
+.account-list-section { margin-top:12px; }
+.account-list { max-height:220px; overflow:auto; margin:8px 0 16px; padding:0; list-style:none; border:1px solid var(--border); border-radius:8px; }
+.account-list li { display:grid; gap:3px; padding:10px 12px; border-bottom:1px solid var(--border); color:var(--muted); font-size:12px; }
+.account-list li:last-child { border-bottom:0; }
+.account-list li strong { color:inherit; font-size:13px; }
 .workspace { display:flex; min-height:calc(100vh - 64px); }
 .sidebar { width:224px; flex:0 0 224px; padding:23px 13px 15px; background:#eef2f6; border-right:1px solid var(--border); display:flex; flex-direction:column; }
 .nav-caption { padding:0 12px 10px; color:#86909e; font-size:10px; font-weight:800; letter-spacing:.09em; }

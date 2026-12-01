@@ -29,6 +29,7 @@ create table if not exists public.equipment (
   device_type text not null default 'Escritorio'
     check (device_type in ('Laptop', 'Escritorio', 'Impresora', 'Monitor')),
   laptop_brand text not null default '',
+  ip_address text not null default '',
   processor text not null default '',
   memory_gb integer check (memory_gb is null or memory_gb >= 0),
   graphics_card text not null default '',
@@ -87,3 +88,12 @@ create policy "components_owner" on public.components
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy "pending_notes_owner" on public.pending_notes
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table
+  public.areas,
+  public.people,
+  public.equipment,
+  public.components,
+  public.pending_notes
+to authenticated;

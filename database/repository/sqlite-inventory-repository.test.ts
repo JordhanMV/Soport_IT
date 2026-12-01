@@ -27,7 +27,7 @@ describe('SQLite local repository', () => {
     let database = new SQL.Database(readFileSync(path))
     expect(database.exec('SELECT id FROM schema_migrations')).toEqual([{
       columns: ['id'],
-      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata']],
+      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address']],
     }])
     expect(database.exec(`
       SELECT
@@ -43,7 +43,7 @@ describe('SQLite local repository', () => {
     database = new SQL.Database(readFileSync(path))
     expect(database.exec('SELECT id FROM schema_migrations')).toEqual([{
       columns: ['id'],
-      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata']],
+      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address']],
     }])
     database.close()
   })
@@ -59,6 +59,7 @@ describe('SQLite local repository', () => {
     const person = repository.savePerson({ name: 'Mariana López', email: 'mariana@example.test', phone: '', areaId: area.id, status: 'Activo' })
     const device = repository.saveEquipment({
       assetTag: 'FIN-042', personId: person.id, deviceType: 'Laptop', laptopBrand: 'Lenovo',
+      ipAddress: '192.168.1.42',
       processor: 'Intel Core i5', memoryGb: 16, graphicsCard: 'Intel Iris Xe',
       diskCapacityGb: 512, diskType: 'SSD', status: 'Operativo', notes: '',
       operatingSystem: 'Windows 11', maintenanceDone: true, lastMaintenanceDate: '2026-11-20',
@@ -73,9 +74,30 @@ describe('SQLite local repository', () => {
     repository = await SqliteInventoryRepository.open(path)
     expect(repository.listEquipment()[0]).toMatchObject({
       assetTag: 'FIN-042', personName: 'Mariana López', componentCount: 1,
+      ipAddress: '192.168.1.42',
       deviceType: 'Laptop', laptopBrand: 'Lenovo', graphicsCard: 'Intel Iris Xe', diskCapacityGb: 512, diskType: 'SSD',
       operatingSystem: 'Windows 11', maintenanceDone: true, lastMaintenanceDate: '2026-11-20',
     })
+    expect(repository.listEquipment('192.168.1.42')).toHaveLength(1)
+    repository.close()
+  })
+
+  it('renews a colliding sync ID without breaking local relationships', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-sync-id-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const area = repository.saveArea('Finanzas')
+    repository.savePerson({ name: 'Mariana López', email: '', phone: '', areaId: area.id, status: 'Activo' })
+    const originalId = String(repository.syncSnapshot().areas[0].syncId)
+
+    const replacementId = repository.regenerateSyncId('areas', originalId)
+    const snapshot = repository.syncSnapshot()
+
+    expect(replacementId).not.toBe(originalId)
+    expect(snapshot.areas[0].syncId).toBe(replacementId)
+    expect(snapshot.people[0].areaSyncId).toBe(replacementId)
+    expect(repository.listPeople()[0].areaName).toBe('Finanzas')
+    expect(() => repository.regenerateSyncId('areas', 'missing-id')).toThrow('No se encontró el registro local')
     repository.close()
   })
 
@@ -85,13 +107,13 @@ describe('SQLite local repository', () => {
     const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
 
     const printer = repository.saveEquipment({
-      assetTag: 'IMP-001', personId: null, deviceType: 'Impresora', laptopBrand: 'Epson',
+      assetTag: 'IMP-001',       personId: null, deviceType: 'Impresora', laptopBrand: 'Epson', ipAddress: '',
       processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
       operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
       status: 'Operativo', notes: 'Red',
     })
     const monitor = repository.saveEquipment({
-      assetTag: 'MON-001', personId: null, deviceType: 'Monitor', laptopBrand: 'Dell',
+      assetTag: 'MON-001',       personId: null, deviceType: 'Monitor', laptopBrand: 'Dell', ipAddress: '',
       processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
       operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
       status: 'Operativo', notes: '',
@@ -108,7 +130,7 @@ describe('SQLite local repository', () => {
     const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
     const person = repository.savePerson({ name: 'Carlos Herrera', email: '', phone: '', areaId: null, status: 'Activo' })
     const equipmentInput = {
-      personId: person.id, deviceType: 'Escritorio' as const, laptopBrand: '', processor: '', memoryGb: null,
+      personId: person.id, deviceType: 'Escritorio' as const, laptopBrand: '', ipAddress: '', processor: '', memoryGb: null,
       graphicsCard: '', diskCapacityGb: null, diskType: null, status: 'Operativo' as const, notes: '',
       operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
     }

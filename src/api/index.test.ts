@@ -15,6 +15,7 @@ const ipc = {
   areas: vi.fn(),
   saveArea: vi.fn(),
   deleteArea: vi.fn(),
+  supabaseListAccounts: vi.fn(),
 }
 
 beforeEach(() => {
@@ -39,5 +40,12 @@ describe('inventory API seam', () => {
     await inventoryApi.components('serial-1')
     expect(ipc.equipment).toHaveBeenCalledWith('FIN-042')
     expect(ipc.components).toHaveBeenCalledWith('serial-1')
+  })
+
+  it('lists Supabase accounts through the isolated IPC bridge', async () => {
+    const result = { state: 'success', accounts: [] }
+    ipc.supabaseListAccounts.mockResolvedValue(result)
+    await expect(inventoryApi.supabaseListAccounts()).resolves.toEqual(result)
+    expect(ipc.supabaseListAccounts).toHaveBeenCalledOnce()
   })
 })

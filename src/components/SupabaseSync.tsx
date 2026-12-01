@@ -2,14 +2,19 @@ import { FormEvent, useEffect, useState } from 'react'
 import { Button, Spinner } from '@fluentui/react-components'
 import { Cloud20Regular } from '@fluentui/react-icons'
 import { inventoryApi } from '../api'
-import type { SyncStatus } from '../shared/types'
+import type { SupabaseAccount, SyncStatus } from '../shared/types'
 
 export function SupabaseSync() {
   const [status, setStatus] = useState<SyncStatus>({ state: 'idle' })
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [accounts, setAccounts] = useState<SupabaseAccount[] | null>(null)
+  const [accountsMessage, setAccountsMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [inviting, setInviting] = useState(false)
+  const [loadingAccounts, setLoadingAccounts] = useState(false)
   const [creating, setCreating] = useState(false)
 
   useEffect(() => {
@@ -40,6 +45,29 @@ export function SupabaseSync() {
     setBusy(false)
   }
 
+  async function inviteMember(event: FormEvent) {
+    event.preventDefault()
+    setInviting(true)
+    const result = await inventoryApi.supabaseInviteMember(inviteEmail)
+    setStatus(result)
+    if (result.state !== 'error') setInviteEmail('')
+    setInviting(false)
+  }
+
+  async function loadAccounts() {
+    setLoadingAccounts(true)
+    setAccountsMessage(undefined)
+    try {
+      const result = await inventoryApi.supabaseListAccounts()
+      if (result.state === 'success') setAccounts(result.accounts)
+      else setAccountsMessage(result.message)
+    } catch (error) {
+      setAccountsMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setLoadingAccounts(false)
+    }
+  }
+
   return <>
     <Button
       size="small"
@@ -57,8 +85,34 @@ export function SupabaseSync() {
         <p className="modal-subtitle">Los datos locales siguen disponibles sin conexión.</p>
         {status.state === 'signed-in' || status.state === 'synced' || (status.state === 'error' && Boolean(status.email)) ? <>
           <p className="sync-account">Cuenta: <strong>{status.email || 'Usuario conectado'}</strong></p>
+          <p className="sync-account">Acceso: {status.role === 'admin' ? 'Administrador' : 'Miembro del equipo'}</p>
           {status.synchronizedAt && <p className="sync-account">Última sincronización: {new Date(status.synchronizedAt).toLocaleString()}</p>}
-          {status.state === 'error' && <p className="modal-error">{status.message}</p>}
+          {status.message && <p className={status.state === 'error' ? 'modal-error' : 'sync-account'} role={status.state === 'error' ? 'alert' : 'status'}>{status.message}</p>}
+          {status.role === 'admin' && <form onSubmit={inviteMember} className="invite-form">
+            <label className="form-field">Invitar integrante por correo
+              <input required type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="persona@empresa.com" />
+            </label>
+            <Button type="submit" appearance="secondary" disabled={inviting}>
+              {inviting ? 'Enviando…' : 'Enviar invitación'}
+            </Button>
+          </form>}
+          {status.role === 'admin' && <>
+            <Button appearance="secondary" disabled={loadingAccounts} onClick={() => void loadAccounts()}>
+              {loadingAccounts ? 'Cargando cuentas…' : accounts ? 'Actualizar cuentas' : 'Ver cuentas registradas'}
+            </Button>
+            {accountsMessage && <p className="modal-error" role="alert">{accountsMessage}</p>}
+            {accounts && <section className="account-list-section" aria-label="Cuentas registradas en Supabase">
+              <p className="sync-account">{accounts.length} cuentas en este proyecto</p>
+              <ul className="account-list">
+                {accounts.length ? accounts.map((account) => <li key={account.id}>
+                  <strong>{account.email || 'Cuenta sin correo'}</strong>
+                  <span>{account.emailConfirmedAt ? 'Correo confirmado' : 'Pendiente de confirmar'}</span>
+                  <span>Creada: {new Date(account.createdAt).toLocaleDateString()}</span>
+                  <span>Último acceso: {account.lastSignInAt ? new Date(account.lastSignInAt).toLocaleString() : 'Nunca'}</span>
+                </li>) : <li>No hay cuentas registradas.</li>}
+              </ul>
+            </section>}
+          </>}
           <div className="form-actions">
             <Button type="button" appearance="secondary" disabled={busy} onClick={() => void signOut()}>Cerrar sesión</Button>
             <Button type="button" appearance="primary" disabled={busy} onClick={() => void sync()}>

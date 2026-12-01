@@ -55,20 +55,21 @@ describe('Inventory IPC handlers against the local SQLite repository', () => {
     await expect(invoke('people:save', { name: '  ', email: '', phone: '', areaId: null, status: 'Activo' })).rejects.toThrow()
 
     const equipment = await invoke('equipment:save', {
-      assetTag: 'OPS-001', personId: person.id, deviceType: 'Escritorio', laptopBrand: '',
+      assetTag: 'OPS-001', personId: person.id, deviceType: 'Escritorio', laptopBrand: '', ipAddress: '10.0.0.15',
       processor: 'CPU inicial', memoryGb: 8, graphicsCard: '', diskCapacityGb: null, diskType: null,
       status: 'Operativo', notes: '',
       operatingSystem: 'Windows 10', maintenanceDone: false, lastMaintenanceDate: null,
     }) as { id: number }
     await invoke('equipment:save', {
-      assetTag: 'OPS-001', personId: person.id, deviceType: 'Escritorio', laptopBrand: '',
+      assetTag: 'OPS-001', personId: person.id, deviceType: 'Escritorio', laptopBrand: '', ipAddress: '10.0.0.16',
       processor: 'CPU actualizado', memoryGb: 16, graphicsCard: '', diskCapacityGb: null, diskType: null,
       status: 'Operativo', notes: '',
       operatingSystem: 'Windows 11', maintenanceDone: true, lastMaintenanceDate: '2026-11-20',
     }, equipment.id)
     expect(await invoke('equipment:list', 'CPU actualizado')).toMatchObject([
-      { id: equipment.id, personName: 'Lucía Torres', memoryGb: 16 },
+      { id: equipment.id, personName: 'Lucía Torres', memoryGb: 16, ipAddress: '10.0.0.16' },
     ])
+    expect(await invoke('equipment:list', '10.0.0.16')).toHaveLength(1)
 
     const component = await invoke('components:save', {
       name: 'Memoria', category: 'RAM', brand: 'Marca', model: '16 GB', serialNumber: 'SERIE-A', equipmentId: equipment.id,

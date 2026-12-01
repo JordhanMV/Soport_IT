@@ -3,7 +3,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SqliteInventoryRepository } from '../../database/repository/sqlite-inventory-repository'
-import type { SyncStatus } from '../../src/shared/types'
+import type { SupabaseAccount, SupabaseAccountsResult, SyncStatus } from '../../src/shared/types'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
 const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_r2vL2edYpRsaHC0BrBEaBg_LiPOSbcm'
@@ -25,6 +25,43 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     return status
   }
 
+  async function callInviteFunction(requestBody: Record<string, string>) {
+    if (!client) throw new Error('Falta configurar la conexión con Supabase.')
+    const session = restoreSession()
+    if (!session) throw new Error('Inicia sesión para administrar las cuentas.')
+    const { error: sessionError } = await client.auth.setSession(session)
+    if (sessionError) throw sessionError
+    const { data: userData, error: userError } = await client.auth.getUser()
+    if (userError || !userData.user) throw userError ?? new Error('La sesión ya no es válida.')
+    const { error: workspaceError } = await client.rpc('ensure_user_workspace')
+    if (workspaceError) throw workspaceError
+    const role = await resolveWorkspaceRole(client)
+    if (role !== 'admin') throw new Error('Solo un administrador puede administrar las cuentas.')
+    const { data: sessionData } = await client.auth.getSession()
+    const accessToken = sessionData.session?.access_token
+    if (!accessToken) throw new Error('No se pudo recuperar el token de sesión.')
+    const response = await fetch(`${supabaseUrl}/functions/v1/invite-member`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: publishableKey!,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(requestBody),
+    })
+    const responseText = await response.text()
+    let payload: Record<string, unknown> | null = null
+    try {
+      const parsed: unknown = JSON.parse(responseText)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>
+    } catch { /* Preserve non-JSON function errors below. */ }
+    if (!response.ok) {
+      throw new Error(String(payload?.message || payload?.error || responseText || `La solicitud falló (${response.status}).`))
+    }
+    if (!payload) throw new Error('La función de invitaciones devolvió una respuesta no válida.')
+    return { email: userData.user.email ?? undefined, role, payload }
+  }
+
   ipcMain.handle('supabase:status', () => status)
 
   ipcMain.handle('supabase:sign-in', async (_event, email: string, password: string) => {
@@ -33,7 +70,8 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     if (result.error) return publish({ state: 'error', message: result.error.message })
     if (!result.data.session) return publish({ state: 'error', message: 'No se pudo iniciar la sesión.' })
     persistSession(result.data.session.access_token, result.data.session.refresh_token)
-    return publish({ state: 'signed-in', email: result.data.user?.email ?? email })
+    const role = await resolveWorkspaceRole(client)
+    return publish({ state: 'signed-in', email: result.data.user?.email ?? email, role })
   })
 
   ipcMain.handle('supabase:sign-up', async (_event, email: string, password: string) => {
@@ -45,13 +83,37 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
       message: 'Cuenta creada. Confirma el correo y después inicia sesión.',
     })
     persistSession(result.data.session.access_token, result.data.session.refresh_token)
-    return publish({ state: 'signed-in', email: result.data.user?.email ?? email })
+    const role = await resolveWorkspaceRole(client)
+    return publish({ state: 'signed-in', email: result.data.user?.email ?? email, role })
   })
 
   ipcMain.handle('supabase:sign-out', async () => {
     if (client) await client.auth.signOut()
     if (existsSync(sessionPath)) unlinkSync(sessionPath)
     return publish({ state: 'signed-out' })
+  })
+
+  ipcMain.handle('supabase:invite-member', async (_event, email: string) => {
+    try {
+      const result = await callInviteFunction({ email: email.trim() })
+      return publish({
+        state: 'signed-in',
+        email: result.email,
+        role: result.role,
+        message: typeof result.payload.message === 'string' ? result.payload.message : `Invitación procesada para ${email}.`,
+      })
+    } catch (error) {
+      return publish({ state: 'error', email: status.email, role: status.role, message: describeError(error) })
+    }
+  })
+
+  ipcMain.handle('supabase:list-accounts', async (): Promise<SupabaseAccountsResult> => {
+    try {
+      const result = await callInviteFunction({ action: 'list-accounts' })
+      return { state: 'success', accounts: parseSupabaseAccounts(result.payload.accounts) }
+    } catch (error) {
+      return { state: 'error', message: describeError(error) }
+    }
   })
 
   ipcMain.handle('supabase:sync', async () => {
@@ -77,9 +139,16 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
       return
     }
     const { data, error } = await client.auth.setSession(session)
-    status = error
-      ? { state: 'signed-out', message: error.message }
-      : { state: 'signed-in', email: data.user?.email ?? undefined }
+    if (error) {
+      status = { state: 'signed-out', message: error.message }
+      return
+    }
+    try {
+      const role = await resolveWorkspaceRole(client)
+      status = { state: 'signed-in', email: data.user?.email ?? undefined, role }
+    } catch (reason) {
+      status = { state: 'error', email: data.user?.email ?? undefined, message: describeError(reason) }
+    }
   }
 
   function persistSession(accessToken: string, refreshToken: string): void {
@@ -107,49 +176,70 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
   const { data: userData, error: userError } = await client.auth.getUser()
   if (userError || !userData.user) return { state: 'signed-out', message: 'La sesión ya no es válida.' }
   const ownerId = userData.user.id
+  let role: 'admin' | 'editor' | undefined
 
   try {
+    const { data: workspaceId, error: workspaceError } = await client.rpc('ensure_user_workspace')
+    if (workspaceError) throw new Error(`No se pudo encontrar el espacio de trabajo: ${describeError(workspaceError)}`)
+    if (typeof workspaceId !== 'string') throw new Error('No se pudo identificar el espacio de trabajo compartido.')
+    role = await resolveWorkspaceRole(client, workspaceId)
+
     await processDeletes(client, repository)
-    await pushTable(client, 'areas', ownerId, snapshot.areas, (row) => ({
-      id: row.syncId, owner_id: ownerId, name: row.name,
+    await pushTable(client, 'areas', workspaceId, 'areas', snapshot.areas, 'name', (row) => ({
+      id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, name: row.name,
       created_at: row.createdAt, updated_at: row.syncUpdatedAt, deleted_at: null,
-    }))
-    await pushTable(client, 'people', ownerId, snapshot.people, (row) => ({
-      id: row.syncId, owner_id: ownerId, name: row.name, email: row.email,
+    }), snapshot, repository)
+    await pushTable(client, 'people', workspaceId, 'people', snapshot.people, null, (row) => ({
+      id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, name: row.name, email: row.email,
       phone: row.phone, area_id: row.areaSyncId || null, status: row.status,
       created_at: row.createdAt, updated_at: row.syncUpdatedAt, deleted_at: null,
-    }))
-    await pushTable(client, 'equipment', ownerId, snapshot.equipment, (row) => ({
-      id: row.syncId, owner_id: ownerId, asset_tag: row.assetTag, person_id: row.personSyncId || null,
-      device_type: row.deviceType, laptop_brand: row.laptopBrand, processor: row.processor,
+    }), snapshot, repository)
+    await pushTable(client, 'equipment', workspaceId, 'equipment', snapshot.equipment, 'asset_tag', (row) => ({
+      id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, asset_tag: row.assetTag, person_id: row.personSyncId || null,
+      device_type: row.deviceType, laptop_brand: row.laptopBrand, ip_address: row.ipAddress, processor: row.processor,
       memory_gb: row.memoryGb, graphics_card: row.graphicsCard, disk_capacity_gb: row.diskCapacityGb,
       disk_type: row.diskType, operating_system: row.operatingSystem,
       maintenance_done: Boolean(row.maintenanceDone), last_maintenance_date: row.lastMaintenanceDate,
       status: row.status, notes: row.notes, created_at: row.createdAt,
       updated_at: row.syncUpdatedAt, deleted_at: null,
-    }))
-    await pushTable(client, 'components', ownerId, snapshot.components, (row) => ({
-      id: row.syncId, owner_id: ownerId, name: row.name, category: row.category,
+    }), snapshot, repository)
+    await pushTable(client, 'components', workspaceId, 'components', snapshot.components, null, (row) => ({
+      id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, name: row.name, category: row.category,
       brand: row.brand, model: row.model, serial_number: row.serialNumber,
       equipment_id: row.equipmentSyncId || null, created_at: row.createdAt,
       updated_at: row.syncUpdatedAt, deleted_at: null,
-    }))
-    await pushTable(client, 'pending_notes', ownerId, snapshot.pendingNotes, (row) => ({
-      id: row.syncId, owner_id: ownerId, title: row.title, content: row.content,
+    }), snapshot, repository)
+    await pushTable(client, 'pending_notes', workspaceId, 'pendingNotes', snapshot.pendingNotes, null, (row) => ({
+      id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, title: row.title, content: row.content,
       completed: Boolean(row.completed), created_at: row.createdAt,
       updated_at: row.syncUpdatedAt, deleted_at: null,
-    }))
+    }), snapshot, repository)
 
-    await pullTable(client, 'areas', snapshot.areas, 'areas', repository)
-    await pullTable(client, 'people', snapshot.people, 'people', repository)
-    await pullTable(client, 'equipment', snapshot.equipment, 'equipment', repository)
-    await pullTable(client, 'components', snapshot.components, 'components', repository)
-    await pullTable(client, 'pending_notes', snapshot.pendingNotes, 'pendingNotes', repository)
+    await pullTable(client, 'areas', workspaceId, snapshot.areas, 'areas', repository)
+    await pullTable(client, 'people', workspaceId, snapshot.people, 'people', repository)
+    await pullTable(client, 'equipment', workspaceId, snapshot.equipment, 'equipment', repository)
+    await pullTable(client, 'components', workspaceId, snapshot.components, 'components', repository)
+    await pullTable(client, 'pending_notes', workspaceId, snapshot.pendingNotes, 'pendingNotes', repository)
 
-    return { state: 'synced', email: userData.user.email ?? undefined, synchronizedAt: new Date().toISOString() }
+    return { state: 'synced', email: userData.user.email ?? undefined, role, synchronizedAt: new Date().toISOString() }
   } catch (error) {
-    return { state: 'error', message: describeError(error) }
+    return { state: 'error', email: userData.user.email ?? undefined, role, message: describeError(error) }
   }
+}
+
+async function resolveWorkspaceRole(client: SupabaseClient, workspaceId?: string): Promise<'admin' | 'editor'> {
+  let selectedWorkspaceId = workspaceId
+  if (!selectedWorkspaceId) {
+    const { data, error } = await client.rpc('ensure_user_workspace')
+    if (error) throw error
+    if (typeof data !== 'string') throw new Error('No se pudo identificar el espacio de trabajo.')
+    selectedWorkspaceId = data
+  }
+  const { data, error } = await client.from('workspace_members').select('role')
+    .eq('workspace_id', selectedWorkspaceId).maybeSingle()
+  if (error) throw error
+  if (!data || (data.role !== 'admin' && data.role !== 'editor')) throw new Error('No tienes acceso al espacio de trabajo compartido.')
+  return data.role
 }
 
 async function processDeletes(client: SupabaseClient, repository: SqliteInventoryRepository): Promise<void> {
@@ -165,40 +255,152 @@ async function processDeletes(client: SupabaseClient, repository: SqliteInventor
   repository.clearSyncQueue(cleared)
 }
 
-type SyncRow = Record<string, any>
+type SyncRow = Record<string, unknown>
+type RemoteSyncRow = SyncRow & { id: string; updated_at: string; deleted_at: string | null }
 
 async function pushTable(
   client: SupabaseClient,
   table: string,
-  ownerId: string,
+  workspaceId: string,
+  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes',
   rows: SyncRow[],
+  naturalKey: 'name' | 'asset_tag' | null,
   map: (row: SyncRow) => SyncRow,
+  snapshot: ReturnType<SqliteInventoryRepository['syncSnapshot']>,
+  repository: SqliteInventoryRepository,
 ): Promise<void> {
-  const { data: remoteRows, error: fetchError } = await client.from(table).select('id,updated_at,deleted_at').eq('owner_id', ownerId)
+  const columns = naturalKey ? `id,updated_at,deleted_at,${naturalKey}` : 'id,updated_at,deleted_at'
+  const { data, error: fetchError } = await client.from(table).select(columns).eq('workspace_id', workspaceId)
   if (fetchError) throw new Error(`No se pudieron consultar ${table}: ${describeError(fetchError)}`)
+  const remoteRows = parseRemoteRows(data)
   const remote = new Map((remoteRows ?? []).map((row) => [row.id, row]))
-  const toPush = rows.filter((row) => !row.syncDeleted && (!remote.has(row.syncId) ||
-    Date.parse(String(row.syncUpdatedAt)) >= Date.parse(String(remote.get(row.syncId)?.updated_at ?? 0))))
+  if (naturalKey) {
+    const keys = new Map(remoteRows.filter((row) => !row.deleted_at).map((row) => [normalizeKey(row[naturalKey]), row]))
+    const conflict = rows.find((row) => {
+      if (row.syncDeleted || remote.has(String(row.syncId))) return false
+      const existing = keys.get(normalizeKey(row[naturalKey]))
+      return existing && existing.id !== String(row.syncId)
+    })
+    if (conflict) {
+      throw new Error(`Conflicto en ${table}: "${String(conflict[naturalKey])}" ya existe en el espacio compartido. Renombra o resuelve el registro duplicado y vuelve a sincronizar.`)
+    }
+  }
+  const toPush = rows.filter((row) => !row.syncDeleted && (!remote.has(String(row.syncId)) ||
+    Date.parse(String(row.syncUpdatedAt)) >= Date.parse(String(remote.get(String(row.syncId))?.updated_at ?? 0))))
   if (!toPush.length) return
   const { error } = await client.from(table).upsert(toPush.map(map), { onConflict: 'id' })
-  if (error) throw new Error(`No se pudieron guardar datos en ${table}: ${describeError(error)}`)
+  if (!error) return
+  if (!isRlsUsingConflict(error)) throw new Error(`No se pudieron guardar datos en ${table}: ${describeError(error)}`)
+
+  for (const row of toPush) {
+    const result = await client.from(table).upsert([map(row)], { onConflict: 'id' })
+    if (!result.error) continue
+    if (!isRlsUsingConflict(result.error)) {
+      throw new Error(`No se pudo guardar un registro en ${table}: ${describeError(result.error)}`)
+    }
+
+    const previousId = String(row.syncId)
+    const replacementId = repository.regenerateSyncId(entityType, previousId)
+    row.syncId = replacementId
+    updateSnapshotReferences(snapshot, entityType, previousId, replacementId)
+    const retry = await client.from(table).upsert([map(row)], { onConflict: 'id' })
+    if (retry.error) {
+      throw new Error(`No se pudo guardar el registro de ${table} tras renovar su identificador local: ${describeError(retry.error)}`)
+    }
+  }
+}
+
+function updateSnapshotReferences(
+  snapshot: ReturnType<SqliteInventoryRepository['syncSnapshot']>,
+  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes',
+  previousId: string,
+  replacementId: string,
+): void {
+  const rows = entityType === 'areas'
+    ? snapshot.people
+    : entityType === 'people'
+      ? snapshot.equipment
+      : entityType === 'equipment'
+        ? snapshot.components
+        : []
+  const referenceColumn = entityType === 'areas'
+    ? 'areaSyncId'
+    : entityType === 'people'
+      ? 'personSyncId'
+      : 'equipmentSyncId'
+  for (const row of rows) {
+    if (row[referenceColumn] === previousId) row[referenceColumn] = replacementId
+  }
+}
+
+function isRlsUsingConflict(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const details = error as { code?: unknown; message?: unknown }
+  return details.code === '42501' &&
+    typeof details.message === 'string' &&
+    details.message.toLocaleLowerCase().includes('(using expression)')
 }
 
 async function pullTable(
   client: SupabaseClient,
   table: string,
+  workspaceId: string,
   localRows: SyncRow[],
   entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes',
   repository: SqliteInventoryRepository,
 ): Promise<void> {
-  const { data: remoteRows, error } = await client.from(table).select('*')
+  const { data, error } = await client.from(table).select('*').eq('workspace_id', workspaceId)
   if (error) throw new Error(`No se pudieron descargar datos de ${table}: ${describeError(error)}`)
+  const remoteRows = parseRemoteRows(data)
   const local = new Map(localRows.map((row) => [String(row.syncId), String(row.syncUpdatedAt)]))
   const newer = (remoteRows ?? []).filter((row) => {
     const localUpdated = local.get(row.id)
-    return !localUpdated || Date.parse(row.updated_at ?? row.created_at) >= Date.parse(localUpdated)
+    return !localUpdated || Date.parse(String(row.updated_at ?? row.created_at)) >= Date.parse(localUpdated)
   })
   if (newer.length) repository.mergeRemote(entityType, newer)
+}
+
+function parseRemoteRows(value: unknown): RemoteSyncRow[] {
+  if (!Array.isArray(value)) throw new Error('Supabase devolvió una respuesta de sincronización inesperada.')
+  return value.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('Supabase devolvió un registro de sincronización no válido.')
+    }
+    const row = item as Record<string, unknown>
+    if (typeof row.id !== 'string' || typeof row.updated_at !== 'string') {
+      throw new Error('Un registro remoto no contiene su identificador o fecha de actualización.')
+    }
+    return { ...row, id: row.id, updated_at: row.updated_at, deleted_at: typeof row.deleted_at === 'string' ? row.deleted_at : null }
+  })
+}
+
+function parseSupabaseAccounts(value: unknown): SupabaseAccount[] {
+  if (!Array.isArray(value)) throw new Error('Supabase devolvió una lista de cuentas no válida.')
+  return value.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('Supabase devolvió una cuenta no válida.')
+    }
+    const account = item as Record<string, unknown>
+    if (typeof account.id !== 'string' || typeof account.createdAt !== 'string') {
+      throw new Error('Una cuenta remota no contiene su identificador o fecha de creación.')
+    }
+    return {
+      id: account.id,
+      email: nullableString(account.email, 'correo'),
+      createdAt: account.createdAt,
+      lastSignInAt: nullableString(account.lastSignInAt, 'último inicio de sesión'),
+      emailConfirmedAt: nullableString(account.emailConfirmedAt, 'confirmación de correo'),
+    }
+  })
+}
+
+function nullableString(value: unknown, field: string): string | null {
+  if (value === null || typeof value === 'string') return value
+  throw new Error(`El campo ${field} de una cuenta no es válido.`)
+}
+
+function normalizeKey(value: unknown): string {
+  return String(value ?? '').trim().toLocaleLowerCase()
 }
 
 function describeError(error: unknown): string {

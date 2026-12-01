@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus } from '../../src/shared/types'
+import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from '../../src/shared/types'
 
 const inventoryApi = {
   dashboard: () => ipcRenderer.invoke('dashboard:summary') as Promise<DashboardSummary>,
@@ -34,6 +34,8 @@ const inventoryApi = {
   supabaseStatus: () => ipcRenderer.invoke('supabase:status') as Promise<SyncStatus>,
   supabaseSignIn: (email: string, password: string) => ipcRenderer.invoke('supabase:sign-in', email, password) as Promise<SyncStatus>,
   supabaseSignUp: (email: string, password: string) => ipcRenderer.invoke('supabase:sign-up', email, password) as Promise<SyncStatus>,
+  supabaseInviteMember: (email: string) => ipcRenderer.invoke('supabase:invite-member', email) as Promise<SyncStatus>,
+  supabaseListAccounts: () => ipcRenderer.invoke('supabase:list-accounts') as Promise<SupabaseAccountsResult>,
   supabaseSignOut: () => ipcRenderer.invoke('supabase:sign-out') as Promise<SyncStatus>,
   supabaseSync: () => ipcRenderer.invoke('supabase:sync') as Promise<SyncStatus>,
 }
