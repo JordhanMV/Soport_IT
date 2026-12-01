@@ -31,13 +31,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Validate Supabase public configuration
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          test -n "$SUPABASE_URL" || { echo "::error::Set the SUPABASE_URL repository variable."; exit 1; }
-          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Set the SUPABASE_PUBLISHABLE_KEY repository variable."; exit 1; }
       - run: npm run build:web
         env:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}

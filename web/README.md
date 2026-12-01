@@ -24,13 +24,12 @@ npm run dev:web
    npx --yes supabase@latest functions deploy inventory-read
    ```
 
-3. En GitHub, agrega las variables de repositorio `SUPABASE_URL` y
-   `SUPABASE_PUBLISHABLE_KEY` en **Settings → Secrets and variables → Actions →
-   Variables**. Son valores públicos; nunca agregues la `service_role` como
-   variable del sitio.
-4. En **Settings → Pages**, elige **GitHub Actions** como fuente.
-5. El workflow `Deploy inventory web portal` construye y publica `web/dist` al
-   subir cambios a `main`, o puede iniciarse manualmente desde Actions.
+3. En **Settings → Pages**, elige **GitHub Actions** como fuente.
+4. El workflow `Deploy inventory web portal` construye y publica `web/dist` al
+   subir cambios a `main`, o puede iniciarse manualmente desde Actions. Para
+   cambiar de proyecto Supabase, define las variables públicas
+   `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY` en **Settings → Secrets and
+   variables → Actions → Variables**. Nunca pongas la `service_role` en el sitio.
 
 La Edge Function valida la sesión del usuario, comprueba su membresía y solo
 devuelve equipos, personas, áreas y pendientes de su espacio. No ofrece rutas
