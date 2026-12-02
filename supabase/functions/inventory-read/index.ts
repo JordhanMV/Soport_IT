@@ -31,22 +31,25 @@ Deno.serve(async (request) => {
   const { data: userData, error: userError } = await userClient.auth.getUser()
   if (userError || !userData.user) return json({ message: userError?.message ?? 'Invalid session.' }, 401)
 
-  const { data: membership, error: membershipError } = await adminClient
+  const { data: membership, error: membershipError } = await userClient
     .from('workspace_members')
     .select('workspace_id')
     .eq('user_id', userData.user.id)
-    .order('role', { ascending: true })
     .limit(1)
     .maybeSingle()
   if (membershipError) return json({ message: membershipError.message }, 500)
   if (!membership) return json({ message: 'Your account is not a member of a shared inventory workspace.' }, 403)
 
+  const { data: workspaceId, error: workspaceError } = await userClient.rpc('ensure_user_workspace')
+  if (workspaceError) return json({ message: workspaceError.message }, 500)
+  if (typeof workspaceId !== 'string') return json({ message: 'The shared inventory workspace could not be identified.' }, 500)
+
   try {
     const [areas, people, equipment, pendingNotes] = await Promise.all([
-      fetchWorkspaceRows(adminClient, 'areas', 'id,name', membership.workspace_id, 'name'),
-      fetchWorkspaceRows(adminClient, 'people', 'id,name,email,phone,status,area_id', membership.workspace_id, 'name'),
-      fetchWorkspaceRows(adminClient, 'equipment', 'id,asset_tag,device_type,laptop_brand,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,status,person_id,maintenance_done,last_maintenance_date,notes', membership.workspace_id, 'asset_tag'),
-      fetchWorkspaceRows(adminClient, 'pending_notes', 'id,title,content,completed', membership.workspace_id, 'created_at'),
+      fetchWorkspaceRows(adminClient, 'areas', 'id,name', workspaceId, 'name'),
+      fetchWorkspaceRows(adminClient, 'people', 'id,name,email,phone,status,area_id', workspaceId, 'name'),
+      fetchWorkspaceRows(adminClient, 'equipment', 'id,asset_tag,device_type,laptop_brand,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,status,person_id,maintenance_done,last_maintenance_date,notes', workspaceId, 'asset_tag'),
+      fetchWorkspaceRows(adminClient, 'pending_notes', 'id,title,content,completed', workspaceId, 'created_at'),
     ])
     return json({ areas, people, equipment, pendingNotes }, 200)
   } catch (error) {
