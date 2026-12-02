@@ -148,6 +148,15 @@ export class SqliteInventoryRepository {
     if (result.changes !== 1) throw new Error('No se encontró el área local para vincularla con el registro compartido.')
   }
 
+  adoptRemoteEquipmentSyncId(localSyncId: string, remoteSyncId: string, remoteUpdatedAt: string): void {
+    if (localSyncId === remoteSyncId) return
+    const existing = this.db.prepare<{ id: number }>('SELECT id FROM equipment WHERE sync_id = ?').get(remoteSyncId)
+    if (existing) throw new Error('No se puede vincular el equipo: el identificador compartido ya pertenece a otro equipo local.')
+    const result = this.db.prepare('UPDATE equipment SET sync_id = ?, sync_updated_at = ? WHERE sync_id = ?')
+      .run(remoteSyncId, remoteUpdatedAt, localSyncId)
+    if (result.changes !== 1) throw new Error('No se encontró el equipo local para vincularlo con el registro compartido.')
+  }
+
   mergeRemote(entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes', rows: SyncRow[]): void {
     for (const row of rows) {
       const syncId = String(row.id)
@@ -190,7 +199,7 @@ export class SqliteInventoryRepository {
           memory_gb, graphics_card, disk_capacity_gb, disk_type, operating_system, maintenance_done,
           last_maintenance_date, status, notes, sync_id, sync_updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(...values)
+          .run(...values.slice(0, -2), syncId, updatedAt)
       } else if (entityType === 'components') {
         const existing = this.db.prepare<{ id: number }>('SELECT id FROM components WHERE sync_id = ?').get(syncId)
         const equipmentId = row.equipment_id

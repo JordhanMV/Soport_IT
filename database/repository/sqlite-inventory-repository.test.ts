@@ -141,6 +141,63 @@ describe('SQLite local repository', () => {
     repository.close()
   })
 
+  it('adopts an identical shared equipment ID without breaking component links', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-equipment-sync-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const equipment = repository.saveEquipment({
+      assetTag: 'TLM-POS', personId: null, deviceType: 'Laptop', laptopBrand: 'HP', ipAddress: '',
+      processor: 'Intel Core i5', memoryGb: 12, graphicsCard: '', diskCapacityGb: 932, diskType: 'SSD',
+      operatingSystem: 'Windows 11', maintenanceDone: false, lastMaintenanceDate: null,
+      status: 'Operativo', notes: '',
+    })
+    repository.saveComponent({
+      name: 'Memoria', category: 'RAM', brand: 'Kingston', model: '12 GB', serialNumber: 'RAM-1',
+      equipmentId: equipment.id,
+    })
+    const localSyncId = String(repository.syncSnapshot().equipment[0].syncId)
+    const remoteSyncId = 'shared-tlm-pos'
+    const remoteUpdatedAt = new Date().toISOString()
+
+    repository.adoptRemoteEquipmentSyncId(localSyncId, remoteSyncId, remoteUpdatedAt)
+    const snapshot = repository.syncSnapshot()
+
+    expect(snapshot.equipment[0]).toMatchObject({ syncId: remoteSyncId, assetTag: 'TLM-POS' })
+    expect(snapshot.components[0].equipmentSyncId).toBe(remoteSyncId)
+    expect(repository.listEquipment()).toHaveLength(1)
+    expect(repository.listComponents()[0]).toMatchObject({ name: 'Memoria', assetTag: 'TLM-POS' })
+    repository.close()
+  })
+
+  it('does not adopt an equipment ID already used by another local device', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-equipment-sync-collision-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const localEquipment = repository.saveEquipment({
+      assetTag: 'TLM-POS', personId: null, deviceType: 'Laptop', laptopBrand: 'HP', ipAddress: '',
+      processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
+      operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
+      status: 'Operativo', notes: '',
+    })
+    const remoteUpdatedAt = new Date().toISOString()
+    repository.mergeRemote('equipment', [{
+      id: 'shared-other-device', asset_tag: 'OTHER-01', person_id: null, device_type: 'Monitor',
+      laptop_brand: '', ip_address: '', processor: '', memory_gb: null, graphics_card: '',
+      disk_capacity_gb: null, disk_type: null, operating_system: null, maintenance_done: false,
+      last_maintenance_date: null, status: 'Operativo', notes: '',
+      updated_at: remoteUpdatedAt, deleted_at: null,
+    }])
+    const localSyncId = String(repository.syncSnapshot().equipment.find((row) => row.assetTag === 'TLM-POS')?.syncId)
+    const remoteEquipment = repository.syncSnapshot().equipment.find((row) => row.syncId === 'shared-other-device')
+    expect(remoteEquipment?.syncUpdatedAt).toBe(remoteUpdatedAt)
+
+    expect(() => repository.adoptRemoteEquipmentSyncId(localSyncId, 'shared-other-device', new Date().toISOString()))
+      .toThrow('el identificador compartido ya pertenece a otro equipo local')
+    expect(repository.listEquipment()).toHaveLength(2)
+    expect(repository.listEquipment().find((row) => row.id === localEquipment.id)?.assetTag).toBe('TLM-POS')
+    repository.close()
+  })
+
   it('persists printers and monitors as equipment types', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'inventory-device-types-test-'))
     temporaryFolders.push(folder)

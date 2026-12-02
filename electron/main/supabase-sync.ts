@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SqliteInventoryRepository } from '../../database/repository/sqlite-inventory-repository'
 import type { SupabaseAccount, SupabaseAccountsResult, SyncStatus } from '../../src/shared/types'
+import { areEquipmentRecordsIdentical } from './equipment-sync-identity'
 import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-sync-errors'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
@@ -272,7 +273,9 @@ async function pushTable(
   snapshot: ReturnType<SqliteInventoryRepository['syncSnapshot']>,
   repository: SqliteInventoryRepository,
 ): Promise<void> {
-  const columns = naturalKey ? `id,updated_at,deleted_at,${naturalKey}` : 'id,updated_at,deleted_at'
+  const columns = entityType === 'equipment'
+    ? 'id,updated_at,deleted_at,asset_tag,person_id,device_type,laptop_brand,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,maintenance_done,last_maintenance_date,status,notes'
+    : naturalKey ? `id,updated_at,deleted_at,${naturalKey}` : 'id,updated_at,deleted_at'
   const { data, error: fetchError } = await client.from(table).select(columns).eq('workspace_id', workspaceId)
   if (fetchError) throw new Error(`No se pudieron consultar ${table}: ${describeError(fetchError)}`)
   const remoteRows = parseRemoteRows(data)
@@ -296,12 +299,29 @@ async function pushTable(
         adoptedRemoteIds.add(existing.id)
       }
     }
+    if (entityType === 'equipment' && naturalKey === 'asset_tag') {
+      for (const row of rows) {
+        if (row.syncDeleted || remote.has(String(row.syncId))) continue
+        const existing = keys.get(normalizeKey(row.assetTag))
+        if (!existing || existing.id === String(row.syncId) || !areEquipmentRecordsIdentical(row, existing)) continue
+
+        const previousId = String(row.syncId)
+        repository.adoptRemoteEquipmentSyncId(previousId, existing.id, existing.updated_at)
+        row.syncId = existing.id
+        row.syncUpdatedAt = existing.updated_at
+        updateSnapshotReferences(snapshot, 'equipment', previousId, existing.id)
+        adoptedRemoteIds.add(existing.id)
+      }
+    }
     const conflict = rows.find((row) => {
       if (row.syncDeleted || remote.has(String(row.syncId))) return false
       const existing = keys.get(normalizeKey(row[naturalKey]))
       return existing && existing.id !== String(row.syncId)
     })
     if (conflict) {
+      if (entityType === 'equipment') {
+        throw new Error(`Conflicto en equipment: el código "${String(conflict.assetTag)}" ya existe en el espacio compartido, pero los datos no coinciden. No se sobrescribió ninguno de los registros.`)
+      }
       throw new Error(`Conflicto en ${table}: "${String(conflict[naturalKey])}" ya existe en el espacio compartido. Renombra o resuelve el registro duplicado y vuelve a sincronizar.`)
     }
   }
