@@ -157,6 +157,16 @@ export class SqliteInventoryRepository {
     if (result.changes !== 1) throw new Error('No se encontró el equipo local para vincularlo con el registro compartido.')
   }
 
+  renameEquipmentAssetTag(id: number, expectedSyncId: string, value: string): void {
+    const assetTag = required(value, 'El identificador del equipo es obligatorio.')
+    const duplicate = this.db.prepare<{ id: number }>(`SELECT id FROM equipment
+      WHERE asset_tag = ? COLLATE NOCASE AND id != ? AND sync_deleted = 0`).get(assetTag, id)
+    if (duplicate) throw new Error(`El identificador "${assetTag}" ya está asignado a otro equipo local.`)
+    const result = this.db.prepare(`UPDATE equipment SET asset_tag = ?, sync_updated_at = datetime('now')
+      WHERE id = ? AND sync_id = ? AND sync_deleted = 0`).run(assetTag, id, expectedSyncId)
+    if (result.changes !== 1) throw new Error('El equipo cambió mientras se resolvía el conflicto. Vuelve a sincronizar.')
+  }
+
   mergeRemote(entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes', rows: SyncRow[]): void {
     for (const row of rows) {
       const syncId = String(row.id)

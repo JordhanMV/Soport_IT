@@ -1,4 +1,4 @@
-import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from './types'
+import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, EquipmentConflictResolution, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from './types'
 
 declare global {
   interface Window {
@@ -35,6 +35,7 @@ declare global {
       supabaseListAccounts(): Promise<SupabaseAccountsResult>
       supabaseSignOut(): Promise<SyncStatus>
       supabaseSync(): Promise<SyncStatus>
+      supabaseResolveEquipmentConflict(resolution: EquipmentConflictResolution): Promise<SyncStatus>
     }
   }
 }

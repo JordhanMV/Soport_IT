@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areEquipmentRecordsIdentical } from './equipment-sync-identity'
+import { equipmentSyncChanges } from './equipment-sync-identity'
 import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-sync-errors'
 
 describe('isRlsSyncIdConflict', () => {
@@ -41,27 +41,25 @@ describe('isEquipmentAssetTagConflict', () => {
   })
 })
 
-describe('areEquipmentRecordsIdentical', () => {
-  const localEquipment = {
-    assetTag: 'TLM-POS',
-    personSyncId: 'person-1',
-    deviceType: 'Laptop',
-    laptopBrand: 'HP',
-    ipAddress: '192.168.1.12',
-    processor: 'Intel Core i5',
-    memoryGb: 12,
-    graphicsCard: '',
-    diskCapacityGb: 932,
-    diskType: 'SSD',
-    operatingSystem: 'Windows 11',
-    maintenanceDone: false,
-    lastMaintenanceDate: null,
-    status: 'Operativo',
-    notes: '',
-  }
-
-  it('matches records with the same tag and all equipment data', () => {
-    expect(areEquipmentRecordsIdentical(localEquipment, {
+describe('equipmentSyncChanges', () => {
+  it('returns only fields that differ, preserving matching remote fields', () => {
+    expect(equipmentSyncChanges({
+      assetTag: 'TLM-POS',
+      personSyncId: 'person-1',
+      deviceType: 'Laptop',
+      laptopBrand: 'HP',
+      ipAddress: '192.168.1.12',
+      processor: 'Intel Core i5',
+      memoryGb: 16,
+      graphicsCard: '',
+      diskCapacityGb: 932,
+      diskType: 'SSD',
+      operatingSystem: 'Windows 11',
+      maintenanceDone: true,
+      lastMaintenanceDate: '2025-02-01',
+      status: 'Operativo',
+      notes: '',
+    }, {
       asset_tag: 'tlm-pos',
       person_id: 'person-1',
       device_type: 'Laptop',
@@ -69,34 +67,24 @@ describe('areEquipmentRecordsIdentical', () => {
       ip_address: '192.168.1.12',
       processor: 'Intel Core i5',
       memory_gb: 12,
-      graphics_card: '',
+      graphics_card: null,
       disk_capacity_gb: 932,
       disk_type: 'SSD',
       operating_system: 'Windows 11',
       maintenance_done: false,
       last_maintenance_date: null,
       status: 'Operativo',
-      notes: '',
-    })).toBe(true)
+      notes: null,
+    })).toEqual({
+      memory_gb: 16,
+      maintenance_done: true,
+      last_maintenance_date: '2025-02-01',
+    })
   })
 
-  it('does not match records with different equipment data', () => {
-    expect(areEquipmentRecordsIdentical(localEquipment, {
-      asset_tag: 'TLM-POS',
-      person_id: 'person-1',
-      device_type: 'Laptop',
-      laptop_brand: 'HP',
-      ip_address: '192.168.1.12',
-      processor: 'Intel Core i5',
-      memory_gb: 12,
-      graphics_card: '',
-      disk_capacity_gb: 932,
-      disk_type: 'SSD',
-      operating_system: 'Windows 11',
-      maintenance_done: false,
-      last_maintenance_date: null,
-      status: 'Operativo',
-      notes: 'Different notes',
-    })).toBe(false)
+  it('treats empty values and case-only asset-tag changes as unchanged', () => {
+    expect(equipmentSyncChanges({ assetTag: 'tlm-pos', notes: '', maintenanceDone: 0 }, {
+      asset_tag: 'TLM-POS', notes: null, maintenance_done: false,
+    })).toEqual({})
   })
 })

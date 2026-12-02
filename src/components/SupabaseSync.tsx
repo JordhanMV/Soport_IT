@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { Button, Spinner } from '@fluentui/react-components'
 import { Cloud20Regular } from '@fluentui/react-icons'
 import { inventoryApi } from '../api'
-import type { SupabaseAccount, SyncStatus } from '../shared/types'
+import type { EquipmentConflictDetails, EquipmentConflictResolution, SupabaseAccount, SyncStatus } from '../shared/types'
 
 export function SupabaseSync() {
   const [status, setStatus] = useState<SyncStatus>({ state: 'idle' })
@@ -16,6 +16,7 @@ export function SupabaseSync() {
   const [inviting, setInviting] = useState(false)
   const [loadingAccounts, setLoadingAccounts] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [replacementAssetTag, setReplacementAssetTag] = useState('')
 
   useEffect(() => {
     inventoryApi.supabaseStatus().then(setStatus).catch(() => undefined)
@@ -37,6 +38,21 @@ export function SupabaseSync() {
     setStatus({ state: 'syncing', email: status.email })
     setStatus(await inventoryApi.supabaseSync())
     setBusy(false)
+  }
+
+  async function resolveEquipmentConflict(resolution: EquipmentConflictResolution) {
+    setBusy(true)
+    try {
+      const result = await inventoryApi.supabaseResolveEquipmentConflict(resolution)
+      setStatus(result)
+      if (result.state !== 'conflict' || result.conflict?.localId !== status.conflict?.localId) {
+        setReplacementAssetTag('')
+      }
+    } catch (error) {
+      setStatus({ ...status, message: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function signOut() {
@@ -80,14 +96,36 @@ export function SupabaseSync() {
     {open && <div className="modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) setOpen(false)
     }}>
-      <section className="record-modal record-modal--small" role="dialog" aria-modal="true" aria-labelledby="sync-title">
+      <section className={`record-modal record-modal--small${status.state === 'conflict' ? ' record-modal--sync-conflict' : ''}`} role="dialog" aria-modal="true" aria-labelledby="sync-title">
         <h2 id="sync-title">Sincronización con Supabase</h2>
         <p className="modal-subtitle">Los datos locales siguen disponibles sin conexión.</p>
-        {status.state === 'signed-in' || status.state === 'synced' || (status.state === 'error' && Boolean(status.email)) ? <>
+        {status.state === 'signed-in' || status.state === 'synced' || status.state === 'conflict' || (status.state === 'error' && Boolean(status.email)) ? <>
           <p className="sync-account">Cuenta: <strong>{status.email || 'Usuario conectado'}</strong></p>
           <p className="sync-account">Acceso: {status.role === 'admin' ? 'Administrador' : 'Miembro del equipo'}</p>
           {status.synchronizedAt && <p className="sync-account">Última sincronización: {new Date(status.synchronizedAt).toLocaleString()}</p>}
-          {status.message && <p className={status.state === 'error' ? 'modal-error' : 'sync-account'} role={status.state === 'error' ? 'alert' : 'status'}>{status.message}</p>}
+          {status.message && <p className={status.state === 'error' || status.state === 'conflict' ? 'modal-error' : 'sync-account'} role={status.state === 'error' || status.state === 'conflict' ? 'alert' : 'status'}>{status.message}</p>}
+          {status.state === 'conflict' && status.conflict && <section className="sync-conflict" aria-label="Resolver equipo repetido">
+            <p>Compara los dos registros con el identificador <strong>{status.conflict.assetTag}</strong>.</p>
+            <div className="sync-conflict__items">
+              <EquipmentConflictCard title="Este equipo (computadora)" details={status.conflict.local} />
+              <EquipmentConflictCard title="Equipo compartido (portal)" details={status.conflict.remote} />
+            </div>
+            <Button appearance="primary" disabled={busy} onClick={() => void resolveEquipmentConflict({ action: 'same' })}>
+              Es el mismo equipo: actualizar solo los campos distintos
+            </Button>
+            <form className="sync-conflict__rename" onSubmit={(event) => {
+              event.preventDefault()
+              void resolveEquipmentConflict({ action: 'different', assetTag: replacementAssetTag })
+            }}>
+              <label className="form-field">No es el mismo equipo. Nuevo identificador
+                <input required value={replacementAssetTag} onChange={(event) => setReplacementAssetTag(event.target.value)} />
+              </label>
+              <Button type="submit" appearance="secondary" disabled={busy}>Cambiar identificador y continuar</Button>
+            </form>
+            <Button appearance="subtle" disabled={busy} onClick={() => void resolveEquipmentConflict({ action: 'cancel' })}>
+              Cancelar sincronización
+            </Button>
+          </section>}
           {status.role === 'admin' && <form onSubmit={inviteMember} className="invite-form">
             <label className="form-field">Invitar integrante por correo
               <input required type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="persona@empresa.com" />
@@ -115,7 +153,7 @@ export function SupabaseSync() {
           </>}
           <div className="form-actions">
             <Button type="button" appearance="secondary" disabled={busy} onClick={() => void signOut()}>Cerrar sesión</Button>
-            <Button type="button" appearance="primary" disabled={busy} onClick={() => void sync()}>
+            <Button type="button" appearance="primary" disabled={busy || status.state === 'conflict'} onClick={() => void sync()}>
               {busy ? 'Sincronizando…' : 'Sincronizar ahora'}
             </Button>
           </div>
@@ -138,4 +176,18 @@ export function SupabaseSync() {
       </section>
     </div>}
   </>
+}
+
+function EquipmentConflictCard({ title, details }: { title: string; details: EquipmentConflictDetails }) {
+  return <article className="sync-conflict__card">
+    <h3>{title}</h3>
+    <dl>
+      <dt>Tipo / marca</dt><dd>{[details.deviceType, details.laptopBrand].filter(Boolean).join(' / ') || '—'}</dd>
+      <dt>IP</dt><dd>{details.ipAddress || '—'}</dd>
+      <dt>Procesador</dt><dd>{details.processor || '—'}</dd>
+      <dt>Memoria</dt><dd>{details.memoryGb === null ? '—' : `${details.memoryGb} GB`}</dd>
+      <dt>Disco</dt><dd>{details.diskCapacityGb === null ? '—' : `${details.diskCapacityGb} GB`}</dd>
+      <dt>Mantenimiento</dt><dd>{details.maintenanceDone ? `Realizado${details.lastMaintenanceDate ? ` (${details.lastMaintenanceDate})` : ''}` : 'No registrado'}</dd>
+    </dl>
+  </article>
 }

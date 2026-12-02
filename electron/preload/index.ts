@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from '../../src/shared/types'
+import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, EquipmentConflictResolution, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from '../../src/shared/types'
 
 const inventoryApi = {
   dashboard: () => ipcRenderer.invoke('dashboard:summary') as Promise<DashboardSummary>,
@@ -38,6 +38,7 @@ const inventoryApi = {
   supabaseListAccounts: () => ipcRenderer.invoke('supabase:list-accounts') as Promise<SupabaseAccountsResult>,
   supabaseSignOut: () => ipcRenderer.invoke('supabase:sign-out') as Promise<SyncStatus>,
   supabaseSync: () => ipcRenderer.invoke('supabase:sync') as Promise<SyncStatus>,
+  supabaseResolveEquipmentConflict: (resolution: EquipmentConflictResolution) => ipcRenderer.invoke('supabase:resolve-equipment-conflict', resolution) as Promise<SyncStatus>,
 }
 
 contextBridge.exposeInMainWorld('inventory', inventoryApi)

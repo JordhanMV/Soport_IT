@@ -198,6 +198,37 @@ describe('SQLite local repository', () => {
     repository.close()
   })
 
+  it('renames only the local equipment identifier when resolving a distinct-device collision', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-equipment-rename-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const equipment = repository.saveEquipment({
+      assetTag: 'TLM-POS', personId: null, deviceType: 'Laptop', laptopBrand: 'HP', ipAddress: '192.168.1.12',
+      processor: 'Intel Core i5', memoryGb: 16, graphicsCard: '', diskCapacityGb: 512, diskType: 'SSD',
+      operatingSystem: 'Windows 11', maintenanceDone: true, lastMaintenanceDate: '2025-02-01',
+      status: 'Operativo', notes: '',
+    })
+    repository.saveEquipment({
+      assetTag: 'USED-01', personId: null, deviceType: 'Monitor', laptopBrand: '', ipAddress: '',
+      processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
+      operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
+      status: 'Operativo', notes: '',
+    })
+    const syncId = String(repository.syncSnapshot().equipment.find((row) => row.assetTag === equipment.assetTag)?.syncId)
+
+    repository.renameEquipmentAssetTag(equipment.id, syncId, 'TLM-POS-2')
+
+    expect(repository.listEquipment()).toHaveLength(2)
+    expect(repository.listEquipment().find((row) => row.id === equipment.id)).toMatchObject({
+      assetTag: 'TLM-POS-2', memoryGb: 16, maintenanceDone: true, lastMaintenanceDate: '2025-02-01',
+    })
+    expect(() => repository.renameEquipmentAssetTag(equipment.id, syncId, '   '))
+      .toThrow('El identificador del equipo es obligatorio')
+    expect(() => repository.renameEquipmentAssetTag(equipment.id, syncId, 'USED-01'))
+      .toThrow('ya está asignado a otro equipo local')
+    repository.close()
+  })
+
   it('persists printers and monitors as equipment types', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'inventory-device-types-test-'))
     temporaryFolders.push(folder)

@@ -89,12 +89,37 @@ export interface DashboardSummary {
 }
 
 export interface SyncStatus {
-  state: 'idle' | 'signed-out' | 'signed-in' | 'syncing' | 'synced' | 'error'
+  state: 'idle' | 'signed-out' | 'signed-in' | 'syncing' | 'synced' | 'error' | 'conflict'
   email?: string
   role?: 'admin' | 'editor'
   message?: string
   synchronizedAt?: string
+  conflict?: EquipmentSyncConflict
 }
+
+export interface EquipmentSyncConflict {
+  localId: number
+  assetTag: string
+  local: EquipmentConflictDetails
+  remote: EquipmentConflictDetails
+}
+
+export interface EquipmentConflictDetails {
+  assetTag: string
+  deviceType: string
+  laptopBrand: string
+  ipAddress: string
+  processor: string
+  memoryGb: number | null
+  diskCapacityGb: number | null
+  maintenanceDone: boolean
+  lastMaintenanceDate: string | null
+}
+
+export type EquipmentConflictResolution =
+  | { action: 'same' }
+  | { action: 'different'; assetTag: string }
+  | { action: 'cancel' }
 
 export interface SupabaseAccount {
   id: string

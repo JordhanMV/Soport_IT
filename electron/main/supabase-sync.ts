@@ -3,8 +3,10 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SqliteInventoryRepository } from '../../database/repository/sqlite-inventory-repository'
-import type { SupabaseAccount, SupabaseAccountsResult, SyncStatus } from '../../src/shared/types'
-import { areEquipmentRecordsIdentical } from './equipment-sync-identity'
+import type {
+  EquipmentConflictResolution, EquipmentSyncConflict, SupabaseAccount, SupabaseAccountsResult, SyncStatus,
+} from '../../src/shared/types'
+import { equipmentSyncChanges } from './equipment-sync-identity'
 import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-sync-errors'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
@@ -13,6 +15,7 @@ const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publisha
 export function registerSupabaseHandlers(repository: SqliteInventoryRepository): void {
   let status: SyncStatus = { state: 'idle' }
   let client: SupabaseClient | null = null
+  let pendingEquipmentConflict: PendingEquipmentConflict | null = null
 
   if (supabaseUrl && publishableKey) {
     client = createClient(supabaseUrl, publishableKey, {
@@ -25,6 +28,12 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
   function publish(next: SyncStatus): SyncStatus {
     status = next
     return status
+  }
+
+  function publishSyncResult(result: SyncResult): SyncStatus {
+    pendingEquipmentConflict = result.pendingEquipmentConflict ?? null
+    const { pendingEquipmentConflict: _pending, ...nextStatus } = result
+    return publish(nextStatus)
   }
 
   async function callInviteFunction(requestBody: Record<string, string>) {
@@ -92,6 +101,7 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
   ipcMain.handle('supabase:sign-out', async () => {
     if (client) await client.auth.signOut()
     if (existsSync(sessionPath)) unlinkSync(sessionPath)
+    pendingEquipmentConflict = null
     return publish({ state: 'signed-out' })
   })
 
@@ -125,11 +135,55 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     const { error: sessionError } = await client.auth.setSession(session)
     if (sessionError) return publish({ state: 'error', message: sessionError.message })
     const result = await synchronize(client, repository)
-    if (result.state === 'error') {
+    if (result.state === 'error' || result.state === 'conflict') {
       const { data } = await client.auth.getUser()
-      return publish({ ...result, email: data.user?.email ?? undefined })
+      result.email = data.user?.email ?? undefined
     }
-    return publish(result)
+    return publishSyncResult(result)
+  })
+
+  ipcMain.handle('supabase:resolve-equipment-conflict', async (_event, resolution: EquipmentConflictResolution) => {
+    if (!client) return publish({ state: 'error', message: 'Falta configurar la conexión con Supabase.' })
+    const pending = pendingEquipmentConflict
+    if (!pending) {
+      return publish({ state: 'error', email: status.email, role: status.role, message: 'No hay un conflicto de equipo pendiente. Inicia otra sincronización.' })
+    }
+    if (!resolution || typeof resolution !== 'object' || !('action' in resolution)) {
+      return publish({ ...status, message: 'La decisión para resolver el conflicto no es válida.' })
+    }
+    if (resolution.action === 'cancel') {
+      pendingEquipmentConflict = null
+      return publish({
+        state: 'signed-in',
+        email: status.email,
+        role: status.role,
+        message: 'Sincronización cancelada. No se modificó ninguno de los dos equipos.',
+      })
+    }
+
+    try {
+      if (resolution.action === 'same') {
+        repository.adoptRemoteEquipmentSyncId(pending.localSyncId, pending.remoteSyncId, pending.remoteUpdatedAt)
+      } else if (resolution.action === 'different' && typeof resolution.assetTag === 'string') {
+        repository.renameEquipmentAssetTag(pending.localId, pending.localSyncId, resolution.assetTag)
+      } else {
+        return publish({ ...status, message: 'La decisión para resolver el conflicto no es válida.' })
+      }
+
+      pendingEquipmentConflict = null
+      const session = restoreSession()
+      if (!session) return publish({ state: 'signed-out', message: 'Inicia sesión para sincronizar.' })
+      const { error: sessionError } = await client.auth.setSession(session)
+      if (sessionError) throw sessionError
+      const result = await synchronize(client, repository)
+      if (result.state === 'error' || result.state === 'conflict') {
+        const { data } = await client.auth.getUser()
+        result.email = data.user?.email ?? undefined
+      }
+      return publishSyncResult(result)
+    } catch (error) {
+      return publish({ ...status, message: describeError(error) })
+    }
   })
 
   restoreOnStart()
@@ -173,7 +227,7 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
   }
 }
 
-async function synchronize(client: SupabaseClient, repository: SqliteInventoryRepository): Promise<SyncStatus> {
+async function synchronize(client: SupabaseClient, repository: SqliteInventoryRepository): Promise<SyncResult> {
   const snapshot = repository.syncSnapshot()
   const { data: userData, error: userError } = await client.auth.getUser()
   if (userError || !userData.user) return { state: 'signed-out', message: 'La sesión ya no es válida.' }
@@ -225,6 +279,16 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
 
     return { state: 'synced', email: userData.user.email ?? undefined, role, synchronizedAt: new Date().toISOString() }
   } catch (error) {
+    if (error instanceof EquipmentTagConflictError) {
+      return {
+        state: 'conflict',
+        email: userData.user.email ?? undefined,
+        role,
+        message: error.message,
+        conflict: error.conflict,
+        pendingEquipmentConflict: error.pending,
+      }
+    }
     return { state: 'error', email: userData.user.email ?? undefined, role, message: describeError(error) }
   }
 }
@@ -261,6 +325,22 @@ async function processDeletes(client: SupabaseClient, repository: SqliteInventor
 
 type SyncRow = Record<string, unknown>
 type RemoteSyncRow = SyncRow & { id: string; updated_at: string; deleted_at: string | null }
+type PendingEquipmentConflict = {
+  localId: number
+  localSyncId: string
+  remoteSyncId: string
+  remoteUpdatedAt: string
+}
+type SyncResult = SyncStatus & { pendingEquipmentConflict?: PendingEquipmentConflict }
+
+class EquipmentTagConflictError extends Error {
+  constructor(
+    readonly conflict: EquipmentSyncConflict,
+    readonly pending: PendingEquipmentConflict,
+  ) {
+    super(`El identificador "${conflict.assetTag}" aparece en dos equipos. Decide si es el mismo equipo o cambia el identificador local.`)
+  }
+}
 
 async function pushTable(
   client: SupabaseClient,
@@ -299,36 +379,55 @@ async function pushTable(
         adoptedRemoteIds.add(existing.id)
       }
     }
-    if (entityType === 'equipment' && naturalKey === 'asset_tag') {
-      for (const row of rows) {
-        if (row.syncDeleted || remote.has(String(row.syncId))) continue
-        const existing = keys.get(normalizeKey(row.assetTag))
-        if (!existing || existing.id === String(row.syncId) || !areEquipmentRecordsIdentical(row, existing)) continue
-
-        const previousId = String(row.syncId)
-        repository.adoptRemoteEquipmentSyncId(previousId, existing.id, existing.updated_at)
-        row.syncId = existing.id
-        row.syncUpdatedAt = existing.updated_at
-        updateSnapshotReferences(snapshot, 'equipment', previousId, existing.id)
-        adoptedRemoteIds.add(existing.id)
-      }
-    }
     const conflict = rows.find((row) => {
-      if (row.syncDeleted || remote.has(String(row.syncId))) return false
-      const existing = keys.get(normalizeKey(row[naturalKey]))
-      return existing && existing.id !== String(row.syncId)
+      if (row.syncDeleted) return false
+      const localKey = entityType === 'equipment' ? row.assetTag : row[naturalKey]
+      const existing = keys.get(normalizeKey(localKey))
+      if (!existing || existing.id === String(row.syncId)) return false
+      if (entityType === 'equipment') {
+        const localId = Number(row.id)
+        if (!Number.isSafeInteger(localId)) throw new Error('No se pudo identificar el equipo local que tiene el código repetido.')
+        throw new EquipmentTagConflictError(equipmentConflictDetails(row, existing), {
+          localId,
+          localSyncId: String(row.syncId),
+          remoteSyncId: existing.id,
+          remoteUpdatedAt: existing.updated_at,
+        })
+      }
+      if (remote.has(String(row.syncId))) return false
+      return true
     })
     if (conflict) {
-      if (entityType === 'equipment') {
-        throw new Error(`Conflicto en equipment: el código "${String(conflict.assetTag)}" ya existe en el espacio compartido, pero los datos no coinciden. No se sobrescribió ninguno de los registros.`)
-      }
-      throw new Error(`Conflicto en ${table}: "${String(conflict[naturalKey])}" ya existe en el espacio compartido. Renombra o resuelve el registro duplicado y vuelve a sincronizar.`)
+      const localKey = entityType === 'equipment' ? conflict.assetTag : conflict[naturalKey]
+      throw new Error(`Conflicto en ${table}: "${String(localKey)}" ya existe en el espacio compartido. Renombra o resuelve el registro duplicado y vuelve a sincronizar.`)
     }
   }
   const toPush = rows.filter((row) => !row.syncDeleted && !adoptedRemoteIds.has(String(row.syncId)) && (!remote.has(String(row.syncId)) ||
     Date.parse(String(row.syncUpdatedAt)) >= Date.parse(String(remote.get(String(row.syncId))?.updated_at ?? 0))))
   if (!toPush.length) return
-  const { error } = await client.from(table).upsert(toPush.map(map), { onConflict: 'id' })
+  let rowsToUpsert = toPush
+  if (entityType === 'equipment') {
+    rowsToUpsert = []
+    for (const row of toPush) {
+      const existing = remote.get(String(row.syncId))
+      if (!existing) {
+        rowsToUpsert.push(row)
+        continue
+      }
+      const changes = equipmentSyncChanges(row, existing)
+      const { error: updateError } = await client.from(table).update({
+        ...changes,
+        updated_at: row.syncUpdatedAt,
+        deleted_at: null,
+      }).eq('id', String(row.syncId)).eq('workspace_id', workspaceId)
+      if (updateError) {
+        if (isEquipmentAssetTagConflict(updateError)) await throwEquipmentTagConflict(client, workspaceId, columns, row)
+        throw new Error(`No se pudieron actualizar los campos modificados del equipo "${String(row.assetTag)}": ${describeError(updateError)}`)
+      }
+    }
+    if (!rowsToUpsert.length) return
+  }
+  const { error } = await client.from(table).upsert(rowsToUpsert.map(map), { onConflict: 'id' })
   if (!error) return
   const initialRlsConflict = isRlsSyncIdConflict(error)
   const initialAssetTagConflict = entityType === 'equipment' && isEquipmentAssetTagConflict(error)
@@ -341,11 +440,11 @@ async function pushTable(
     membershipVerified = true
   }
 
-  for (const row of toPush) {
+  for (const row of rowsToUpsert) {
     const result = await client.from(table).upsert([map(row)], { onConflict: 'id' })
     if (!result.error) continue
     if (entityType === 'equipment' && isEquipmentAssetTagConflict(result.error)) {
-      throw equipmentAssetTagConflict(row)
+      await throwEquipmentTagConflict(client, workspaceId, columns, row)
     }
     if (!isRlsSyncIdConflict(result.error)) {
       throw new Error(`No se pudo guardar un registro en ${table}: ${describeError(result.error)}`)
@@ -362,7 +461,7 @@ async function pushTable(
     const retry = await client.from(table).upsert([map(row)], { onConflict: 'id' })
     if (retry.error) {
       if (entityType === 'equipment' && isEquipmentAssetTagConflict(retry.error)) {
-        throw equipmentAssetTagConflict(row)
+        await throwEquipmentTagConflict(client, workspaceId, columns, row)
       }
       throw new Error(`No se pudo guardar el registro de ${table} tras renovar su identificador local: ${describeError(retry.error)}`)
     }
@@ -383,6 +482,68 @@ function equipmentAssetTagConflict(row: SyncRow): Error {
   return new Error(
     `Conflicto en equipment: el código "${String(row.assetTag)}" ya existe en el espacio compartido. Verifica si es el mismo equipo antes de cambiarlo.`,
   )
+}
+
+async function throwEquipmentTagConflict(
+  client: SupabaseClient,
+  workspaceId: string,
+  columns: string,
+  local: SyncRow,
+): Promise<never> {
+  const { data, error } = await client.from('equipment').select(columns).eq('workspace_id', workspaceId)
+  if (error) throw new Error(`No se pudo consultar el equipo que tiene el identificador repetido: ${describeError(error)}`)
+  const assetTag = normalizeKey(local.assetTag)
+  const remote = parseRemoteRows(data).find((row) => !row.deleted_at && normalizeKey(row.asset_tag) === assetTag)
+  if (!remote || remote.id === String(local.syncId)) throw equipmentAssetTagConflict(local)
+  const localId = Number(local.id)
+  if (!Number.isSafeInteger(localId)) throw new Error('No se pudo identificar el equipo local que tiene el código repetido.')
+  throw new EquipmentTagConflictError(equipmentConflictDetails(local, remote), {
+    localId,
+    localSyncId: String(local.syncId),
+    remoteSyncId: remote.id,
+    remoteUpdatedAt: remote.updated_at,
+  })
+}
+
+function equipmentConflictDetails(local: SyncRow, remote: RemoteSyncRow): EquipmentSyncConflict {
+  const localId = Number(local.id)
+  if (!Number.isSafeInteger(localId)) throw new Error('No se pudo identificar el equipo local que tiene el código repetido.')
+  return {
+    localId,
+    assetTag: String(local.assetTag ?? ''),
+    local: {
+      assetTag: String(local.assetTag ?? ''),
+      deviceType: String(local.deviceType ?? ''),
+      laptopBrand: String(local.laptopBrand ?? ''),
+      ipAddress: String(local.ipAddress ?? ''),
+      processor: String(local.processor ?? ''),
+      memoryGb: nullableNumber(local.memoryGb),
+      diskCapacityGb: nullableNumber(local.diskCapacityGb),
+      maintenanceDone: Boolean(local.maintenanceDone),
+      lastMaintenanceDate: nullableSyncString(local.lastMaintenanceDate),
+    },
+    remote: {
+      assetTag: String(remote.asset_tag ?? ''),
+      deviceType: String(remote.device_type ?? ''),
+      laptopBrand: String(remote.laptop_brand ?? ''),
+      ipAddress: String(remote.ip_address ?? ''),
+      processor: String(remote.processor ?? ''),
+      memoryGb: nullableNumber(remote.memory_gb),
+      diskCapacityGb: nullableNumber(remote.disk_capacity_gb),
+      maintenanceDone: Boolean(remote.maintenance_done),
+      lastMaintenanceDate: nullableSyncString(remote.last_maintenance_date),
+    },
+  }
+}
+
+function nullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function nullableSyncString(value: unknown): string | null {
+  return value === null || value === undefined || value === '' ? null : String(value)
 }
 
 function updateSnapshotReferences(
