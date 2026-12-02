@@ -157,6 +157,37 @@ export class SqliteInventoryRepository {
     if (result.changes !== 1) throw new Error('No se encontró el equipo local para vincularlo con el registro compartido.')
   }
 
+  mergeDuplicatePeople(
+    keepId: number,
+    duplicateIds: number[],
+    remoteSyncId: string,
+    status: 'Activo' | 'Inactivo',
+    updatedAt: string,
+  ): void {
+    const keep = this.db.prepare<{ id: number }>('SELECT id FROM people WHERE id = ? AND sync_deleted = 0').get(keepId)
+    if (!keep) throw new Error('No se encontró la persona local que se conservará.')
+    const duplicates = [...new Set(duplicateIds)].filter((id) => id !== keepId)
+    for (const id of duplicates) {
+      if (!this.db.prepare<{ id: number }>('SELECT id FROM people WHERE id = ? AND sync_deleted = 0').get(id)) {
+        throw new Error('Una persona duplicada cambió durante la sincronización. Vuelve a sincronizar.')
+      }
+    }
+
+    const existingSyncId = this.db.prepare<{ id: number }>('SELECT id FROM people WHERE sync_id = ?').get(remoteSyncId)
+    if (existingSyncId && existingSyncId.id !== keepId && !duplicates.includes(existingSyncId.id)) {
+      throw new Error('No se pueden combinar las personas: el identificador compartido ya pertenece a otra persona local.')
+    }
+
+    for (const id of duplicates) {
+      this.db.prepare('UPDATE equipment SET person_id = ? WHERE person_id = ?').run(keepId, id)
+      this.db.prepare('DELETE FROM sync_queue WHERE entity_type = ? AND entity_id = ?').run('people', id)
+      this.db.prepare('DELETE FROM people WHERE id = ?').run(id)
+    }
+    const result = this.db.prepare(`UPDATE people SET sync_id = ?, status = ?, sync_updated_at = ?, sync_deleted = 0
+      WHERE id = ?`).run(remoteSyncId, status, updatedAt, keepId)
+    if (result.changes !== 1) throw new Error('No se pudo actualizar la persona que se conservará.')
+  }
+
   renameEquipmentAssetTag(id: number, expectedSyncId: string, value: string): void {
     const assetTag = required(value, 'El identificador del equipo es obligatorio.')
     const duplicate = this.db.prepare<{ id: number }>(`SELECT id FROM equipment

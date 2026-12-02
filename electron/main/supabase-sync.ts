@@ -7,6 +7,7 @@ import type {
   EquipmentConflictResolution, EquipmentSyncConflict, SupabaseAccount, SupabaseAccountsResult, SyncStatus,
 } from '../../src/shared/types'
 import { equipmentSyncChanges } from './equipment-sync-identity'
+import { personIdentityKey } from './person-sync-identity'
 import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-sync-errors'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
@@ -228,7 +229,7 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
 }
 
 async function synchronize(client: SupabaseClient, repository: SqliteInventoryRepository): Promise<SyncResult> {
-  const snapshot = repository.syncSnapshot()
+  let snapshot = repository.syncSnapshot()
   const { data: userData, error: userError } = await client.auth.getUser()
   if (userError || !userData.user) return { state: 'signed-out', message: 'La sesión ya no es válida.' }
   const ownerId = userData.user.id
@@ -245,6 +246,7 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
       id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, name: row.name,
       created_at: row.createdAt, updated_at: row.syncUpdatedAt, deleted_at: null,
     }), snapshot, repository)
+    snapshot = await consolidateDuplicatePeople(client, workspaceId, snapshot, repository)
     await pushTable(client, 'people', workspaceId, 'people', snapshot.people, null, (row) => ({
       id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, name: row.name, email: row.email,
       phone: row.phone, area_id: row.areaSyncId || null, status: row.status,
@@ -466,6 +468,94 @@ async function pushTable(
       throw new Error(`No se pudo guardar el registro de ${table} tras renovar su identificador local: ${describeError(retry.error)}`)
     }
   }
+}
+
+async function consolidateDuplicatePeople(
+  client: SupabaseClient,
+  workspaceId: string,
+  snapshot: ReturnType<SqliteInventoryRepository['syncSnapshot']>,
+  repository: SqliteInventoryRepository,
+): Promise<ReturnType<SqliteInventoryRepository['syncSnapshot']>> {
+  const { data, error } = await client.from('people')
+    .select('id,updated_at,deleted_at,created_at,name,email,phone,area_id,status')
+    .eq('workspace_id', workspaceId)
+  if (error) throw new Error(`No se pudieron revisar posibles personas duplicadas: ${describeError(error)}`)
+
+  const activeRemote = parseRemoteRows(data).filter((row) => !row.deleted_at)
+  const remoteGroups = groupPeople(activeRemote)
+  const canonicalByIdentity = new Map<string, RemoteSyncRow>()
+  for (const [identity, group] of remoteGroups) {
+    const ordered = [...group].sort((left, right) =>
+      timestamp(left.created_at || left.updated_at) - timestamp(right.created_at || right.updated_at) ||
+      left.id.localeCompare(right.id))
+    const canonical = ordered[0]
+    const latest = [...group].sort((left, right) =>
+      timestamp(right.updated_at) - timestamp(left.updated_at) || left.id.localeCompare(right.id))[0]
+    if (canonical.status !== latest.status || canonical.updated_at !== latest.updated_at) {
+      const { error: updateError } = await client.from('people').update({
+        status: latest.status,
+        updated_at: latest.updated_at,
+      }).eq('workspace_id', workspaceId).eq('id', canonical.id)
+      if (updateError) throw new Error(`No se pudo conservar la versión más reciente de una persona: ${describeError(updateError)}`)
+    }
+
+    for (const duplicate of ordered.slice(1)) {
+      const movedAt = new Date().toISOString()
+      const { error: equipmentError } = await client.from('equipment').update({
+        person_id: canonical.id,
+        updated_at: movedAt,
+      }).eq('workspace_id', workspaceId).eq('person_id', duplicate.id)
+      if (equipmentError) throw new Error(`No se pudieron conservar los equipos de una persona duplicada: ${describeError(equipmentError)}`)
+      const { error: deleteError } = await client.from('people').update({
+        deleted_at: movedAt,
+        updated_at: movedAt,
+      }).eq('workspace_id', workspaceId).eq('id', duplicate.id).is('deleted_at', null)
+      if (deleteError) throw new Error(`No se pudo retirar una copia duplicada de una persona: ${describeError(deleteError)}`)
+    }
+    canonicalByIdentity.set(identity, { ...canonical, status: latest.status, updated_at: latest.updated_at })
+  }
+
+  for (const [identity, group] of groupPeople(snapshot.people.filter((row) => !row.syncDeleted))) {
+    const remote = canonicalByIdentity.get(identity)
+    const localLatest = [...group].sort((left, right) =>
+      timestamp(right.syncUpdatedAt) - timestamp(left.syncUpdatedAt) || Number(left.id) - Number(right.id))[0]
+    const keep = (remote && group.find((row) => String(row.syncId) === remote.id)) || localLatest
+    const localWins = !remote || timestamp(localLatest.syncUpdatedAt) >= timestamp(remote.updated_at)
+    const mergedStatus = personStatus(localWins ? localLatest.status : remote.status)
+    const mergedUpdatedAt = localWins ? String(localLatest.syncUpdatedAt) : remote.updated_at
+    const remoteSyncId = remote?.id ?? String(keep.syncId)
+    const duplicateIds = group.filter((row) => row !== keep).map((row) => Number(row.id))
+    if (duplicateIds.length || String(keep.syncId) !== remoteSyncId) {
+      const keepId = Number(keep.id)
+      if (!Number.isSafeInteger(keepId) || duplicateIds.some((id) => !Number.isSafeInteger(id))) {
+        throw new Error('No se pudieron identificar las filas locales de las personas repetidas.')
+      }
+      repository.mergeDuplicatePeople(keepId, duplicateIds, remoteSyncId, mergedStatus, mergedUpdatedAt)
+    }
+  }
+  return repository.syncSnapshot()
+}
+
+function groupPeople<T extends SyncRow>(rows: T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const identity = personIdentityKey(row)
+    if (!identity) continue
+    const group = groups.get(identity) ?? []
+    group.push(row)
+    groups.set(identity, group)
+  }
+  return groups
+}
+
+function timestamp(value: unknown): number {
+  const parsed = Date.parse(String(value ?? ''))
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+function personStatus(value: unknown): 'Activo' | 'Inactivo' {
+  if (value === 'Activo' || value === 'Inactivo') return value
+  throw new Error('Una persona duplicada tiene un estado no válido.')
 }
 
 async function assertWorkspaceMembership(client: SupabaseClient, workspaceId: string, table: string): Promise<void> {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { equipmentSyncChanges } from './equipment-sync-identity'
+import { personIdentityKey } from './person-sync-identity'
 import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-sync-errors'
 
 describe('isRlsSyncIdConflict', () => {
@@ -79,6 +80,22 @@ describe('equipmentSyncChanges', () => {
       memory_gb: 16,
       maintenance_done: true,
       last_maintenance_date: '2025-02-01',
+    })
+  })
+
+  describe('personIdentityKey', () => {
+    it('matches local and remote person records with equivalent identity details', () => {
+      expect(personIdentityKey({
+        name: 'Mariana López', email: 'MARIANA@example.test', phone: '(555) 010-2030', areaSyncId: 'area-1',
+      })).toBe(personIdentityKey({
+        name: ' mariana lópez ', email: 'mariana@example.test', phone: '5550102030', area_id: 'area-1',
+      }))
+    })
+
+    it('does not match people with different contact details or areas', () => {
+      const person = { name: 'Mariana López', email: '', phone: '5550102030', areaSyncId: 'area-1' }
+      expect(personIdentityKey(person)).not.toBe(personIdentityKey({ ...person, phone: '5550102040' }))
+      expect(personIdentityKey(person)).not.toBe(personIdentityKey({ ...person, areaSyncId: 'area-2' }))
     })
   })
 

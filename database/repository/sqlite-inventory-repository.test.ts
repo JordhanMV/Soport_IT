@@ -169,6 +169,36 @@ describe('SQLite local repository', () => {
     repository.close()
   })
 
+  it('merges duplicate people, remaps their equipment, and adopts the shared person ID', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-people-merge-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const area = repository.saveArea('Finanzas')
+    const keptPerson = repository.savePerson({
+      name: 'Mariana López', email: 'mariana@example.test', phone: '5550102030', areaId: area.id, status: 'Activo',
+    })
+    const duplicatePerson = repository.savePerson({
+      name: 'Mariana López', email: 'mariana@example.test', phone: '5550102030', areaId: area.id, status: 'Activo',
+    })
+    const equipment = repository.saveEquipment({
+      assetTag: 'FIN-042', personId: duplicatePerson.id, deviceType: 'Laptop', laptopBrand: 'Lenovo',
+      ipAddress: '', processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
+      operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null, status: 'Operativo', notes: '',
+    })
+    const duplicateSyncId = String(repository.syncSnapshot().people.find((row) => row.id === duplicatePerson.id)?.syncId)
+    const updatedAt = new Date().toISOString()
+
+    repository.mergeDuplicatePeople(keptPerson.id, [duplicatePerson.id], 'shared-mariana', 'Inactivo', updatedAt)
+
+    const snapshot = repository.syncSnapshot()
+    expect(snapshot.people).toHaveLength(1)
+    expect(snapshot.people[0]).toMatchObject({ syncId: 'shared-mariana', status: 'Inactivo' })
+    expect(snapshot.people.some((row) => row.syncId === duplicateSyncId)).toBe(false)
+    expect(repository.listEquipment()).toHaveLength(1)
+    expect(repository.listEquipment()[0]).toMatchObject({ id: equipment.id, personId: keptPerson.id, personName: 'Mariana López' })
+    repository.close()
+  })
+
   it('does not adopt an equipment ID already used by another local device', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'inventory-equipment-sync-collision-test-'))
     temporaryFolders.push(folder)
