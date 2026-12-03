@@ -254,7 +254,8 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
     }), snapshot, repository)
     await pushTable(client, 'equipment', workspaceId, 'equipment', snapshot.equipment, 'asset_tag', (row) => ({
       id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, asset_tag: row.assetTag, person_id: row.personSyncId || null,
-      device_type: row.deviceType, laptop_brand: row.laptopBrand, ip_address: row.ipAddress, processor: row.processor,
+      device_type: row.deviceType, laptop_brand: row.laptopBrand, serial_number: row.serialNumber,
+      ip_address: row.ipAddress, processor: row.processor,
       memory_gb: row.memoryGb, graphics_card: row.graphicsCard, disk_capacity_gb: row.diskCapacityGb,
       disk_type: row.diskType, operating_system: row.operatingSystem,
       maintenance_done: Boolean(row.maintenanceDone), last_maintenance_date: row.lastMaintenanceDate,
@@ -356,7 +357,7 @@ async function pushTable(
   repository: SqliteInventoryRepository,
 ): Promise<void> {
   const columns = entityType === 'equipment'
-    ? 'id,updated_at,deleted_at,asset_tag,person_id,device_type,laptop_brand,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,maintenance_done,last_maintenance_date,status,notes'
+    ? 'id,updated_at,deleted_at,asset_tag,person_id,device_type,laptop_brand,serial_number,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,maintenance_done,last_maintenance_date,status,notes'
     : naturalKey ? `id,updated_at,deleted_at,${naturalKey}` : 'id,updated_at,deleted_at'
   const { data, error: fetchError } = await client.from(table).select(columns).eq('workspace_id', workspaceId)
   if (fetchError) throw new Error(`No se pudieron consultar ${table}: ${describeError(fetchError)}`)
@@ -605,6 +606,7 @@ function equipmentConflictDetails(local: SyncRow, remote: RemoteSyncRow): Equipm
       assetTag: String(local.assetTag ?? ''),
       deviceType: String(local.deviceType ?? ''),
       laptopBrand: String(local.laptopBrand ?? ''),
+      serialNumber: String(local.serialNumber ?? ''),
       ipAddress: String(local.ipAddress ?? ''),
       processor: String(local.processor ?? ''),
       memoryGb: nullableNumber(local.memoryGb),
@@ -616,6 +618,7 @@ function equipmentConflictDetails(local: SyncRow, remote: RemoteSyncRow): Equipm
       assetTag: String(remote.asset_tag ?? ''),
       deviceType: String(remote.device_type ?? ''),
       laptopBrand: String(remote.laptop_brand ?? ''),
+      serialNumber: String(remote.serial_number ?? ''),
       ipAddress: String(remote.ip_address ?? ''),
       processor: String(remote.processor ?? ''),
       memoryGb: nullableNumber(remote.memory_gb),

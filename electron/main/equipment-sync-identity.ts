@@ -5,6 +5,7 @@ const equipmentFields: [string, string][] = [
   ['personSyncId', 'person_id'],
   ['deviceType', 'device_type'],
   ['laptopBrand', 'laptop_brand'],
+  ['serialNumber', 'serial_number'],
   ['ipAddress', 'ip_address'],
   ['processor', 'processor'],
   ['memoryGb', 'memory_gb'],

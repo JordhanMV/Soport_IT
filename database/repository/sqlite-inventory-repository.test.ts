@@ -27,7 +27,7 @@ describe('SQLite local repository', () => {
     let database = new SQL.Database(readFileSync(path))
     expect(database.exec('SELECT id FROM schema_migrations')).toEqual([{
       columns: ['id'],
-      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address']],
+      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address'], ['009-equipment-serial-number']],
     }])
     expect(database.exec(`
       SELECT
@@ -43,7 +43,7 @@ describe('SQLite local repository', () => {
     database = new SQL.Database(readFileSync(path))
     expect(database.exec('SELECT id FROM schema_migrations')).toEqual([{
       columns: ['id'],
-      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address']],
+      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address'], ['009-equipment-serial-number']],
     }])
     database.close()
   })
@@ -271,14 +271,15 @@ describe('SQLite local repository', () => {
       status: 'Operativo', notes: 'Red',
     })
     const monitor = repository.saveEquipment({
-      assetTag: 'MON-001',       personId: null, deviceType: 'Monitor', laptopBrand: 'Dell', ipAddress: '',
+      assetTag: 'MON-001',       personId: null, deviceType: 'Monitor', laptopBrand: 'Dell', serialNumber: 'DELL-SN-042', ipAddress: '',
       processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
       operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
       status: 'Operativo', notes: '',
     })
 
     expect(printer).toMatchObject({ deviceType: 'Impresora', laptopBrand: 'Epson', processor: '', memoryGb: null })
-    expect(monitor).toMatchObject({ deviceType: 'Monitor', laptopBrand: 'Dell', operatingSystem: null })
+    expect(monitor).toMatchObject({ deviceType: 'Monitor', laptopBrand: 'Dell', serialNumber: 'DELL-SN-042', operatingSystem: null })
+    expect(repository.listEquipment('DELL-SN-042')).toMatchObject([{ assetTag: 'MON-001', serialNumber: 'DELL-SN-042' }])
     repository.close()
   })
 

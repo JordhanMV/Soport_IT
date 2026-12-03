@@ -183,6 +183,7 @@ function EquipmentConflictCard({ title, details }: { title: string; details: Equ
     <h3>{title}</h3>
     <dl>
       <dt>Tipo / marca</dt><dd>{[details.deviceType, details.laptopBrand].filter(Boolean).join(' / ') || '—'}</dd>
+      <dt>Número de serie</dt><dd>{details.serialNumber || '—'}</dd>
       <dt>IP</dt><dd>{details.ipAddress || '—'}</dd>
       <dt>Procesador</dt><dd>{details.processor || '—'}</dd>
       <dt>Memoria</dt><dd>{details.memoryGb === null ? '—' : `${details.memoryGb} GB`}</dd>

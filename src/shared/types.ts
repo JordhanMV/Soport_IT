@@ -33,6 +33,7 @@ export interface Equipment {
   areaName: string | null
   deviceType: 'Laptop' | 'Escritorio' | 'Impresora' | 'Monitor'
   laptopBrand: string
+  serialNumber: string
   ipAddress: string
   processor: string
   memoryGb: number | null
@@ -108,6 +109,7 @@ export interface EquipmentConflictDetails {
   assetTag: string
   deviceType: string
   laptopBrand: string
+  serialNumber: string
   ipAddress: string
   processor: string
   memoryGb: number | null
@@ -134,7 +136,7 @@ export type SupabaseAccountsResult =
   | { state: 'error'; message: string }
 
 export type PersonInput = Pick<Person, 'name' | 'email' | 'phone' | 'areaId' | 'status'>
-export type EquipmentInput = Pick<Equipment, 'assetTag' | 'personId' | 'deviceType' | 'laptopBrand' | 'ipAddress' | 'processor' | 'memoryGb' | 'graphicsCard' | 'diskCapacityGb' | 'diskType' | 'operatingSystem' | 'maintenanceDone' | 'lastMaintenanceDate' | 'status' | 'notes'>
+export type EquipmentInput = Pick<Equipment, 'assetTag' | 'personId' | 'deviceType' | 'laptopBrand' | 'serialNumber' | 'ipAddress' | 'processor' | 'memoryGb' | 'graphicsCard' | 'diskCapacityGb' | 'diskType' | 'operatingSystem' | 'maintenanceDone' | 'lastMaintenanceDate' | 'status' | 'notes'>
 export type ComponentInput = Pick<InventoryComponent, 'name' | 'category' | 'brand' | 'model' | 'serialNumber' | 'equipmentId'>
 export type PasswordInput = Pick<PasswordEntry, 'title' | 'username' | 'password' | 'url' | 'notes'>
 export type PendingNoteInput = Pick<PendingNote, 'title' | 'content' | 'completed'>

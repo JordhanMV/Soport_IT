@@ -8,7 +8,7 @@ import { EmptyState, Feedback } from '../../components/Feedback'
 import { Status } from './Panel'
 
 const blank: EquipmentInput = {
-  assetTag: '', personId: null, deviceType: 'Escritorio', laptopBrand: '', processor: '',
+  assetTag: '', personId: null, deviceType: 'Escritorio', laptopBrand: '', serialNumber: '', processor: '',
   ipAddress: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null, status: 'Operativo', notes: '',
   operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
 }
@@ -38,7 +38,8 @@ export function Equipos() {
     setEditing(equipment ?? null)
     setForm(equipment ? {
       assetTag: equipment.assetTag, personId: equipment.personId, deviceType: equipment.deviceType,
-      laptopBrand: equipment.laptopBrand, ipAddress: equipment.ipAddress, processor: equipment.processor, memoryGb: equipment.memoryGb,
+      laptopBrand: equipment.laptopBrand, serialNumber: equipment.serialNumber,
+      ipAddress: equipment.ipAddress, processor: equipment.processor, memoryGb: equipment.memoryGb,
       graphicsCard: equipment.graphicsCard, diskCapacityGb: equipment.diskCapacityGb,
       diskType: equipment.diskType, status: equipment.status, notes: equipment.notes,
       operatingSystem: equipment.operatingSystem, maintenanceDone: equipment.maintenanceDone,
@@ -77,16 +78,17 @@ export function Equipos() {
     <section className="card">
       <div className="card-heading"><div><h2>Listado de equipos</h2><p>{rows.length} {rows.length === 1 ? 'equipo registrado' : 'equipos registrados'}</p></div></div>
       <div className="toolbar">
-        <Input className="toolbar-search" contentBefore={<Search20Regular />} value={query} onChange={(_, data) => setQuery(data.value)} placeholder="Buscar por identificador, IP, persona o CPU" aria-label="Buscar equipos" />
+        <Input className="toolbar-search" contentBefore={<Search20Regular />} value={query} onChange={(_, data) => setQuery(data.value)} placeholder="Buscar por identificador, serie, IP, persona o CPU" aria-label="Buscar equipos" />
         <span className="count-label">Inventario local</span>
       </div>
       {loading ? <div className="loading"><Spinner label="Cargando equipos…" /></div> : rows.length === 0 ? (
         <EmptyState title={query ? 'Sin coincidencias' : 'Aún no hay equipos'} detail={query ? 'Prueba con otro identificador o persona.' : 'Registra una computadora para iniciar el inventario.'} />
       ) : <div className="table-wrap"><table className="data-table">
-        <thead><tr><th>Equipo</th><th>Tipo</th><th>Dirección IP</th><th>Sistema operativo</th><th>Persona asignada</th><th>Procesador</th><th>Memoria</th><th>Tarjeta gráfica</th><th>Almacenamiento</th><th>Mantenimiento</th><th>Componentes</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr></thead>
+        <thead><tr><th>Equipo</th><th>Tipo</th><th>Número de serie</th><th>Dirección IP</th><th>Sistema operativo</th><th>Persona asignada</th><th>Procesador</th><th>Memoria</th><th>Tarjeta gráfica</th><th>Almacenamiento</th><th>Mantenimiento</th><th>Componentes</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr></thead>
         <tbody>{rows.map((item) => <tr key={item.id}>
           <td><strong className="table-primary">{item.assetTag}</strong><span className="table-secondary">{item.areaName || 'Sin área'}</span></td>
           <td>{item.deviceType}{item.laptopBrand ? <span className="table-secondary">{item.laptopBrand}</span> : null}</td>
+          <td>{item.deviceType === 'Monitor' ? item.serialNumber || '—' : '—'}</td>
           <td>{item.ipAddress || '—'}</td>
           <td>{item.operatingSystem || '—'}</td>
           <td>{item.personName || <span className="muted">Sin asignar</span>}</td>
@@ -108,8 +110,17 @@ export function Equipos() {
           <div className="form-grid">
             <label className="form-field">Identificador <input required autoFocus value={form.assetTag} onChange={(e) => setForm({ ...form, assetTag: e.target.value })} placeholder="Ej. FIN-043" /></label>
             <label className="form-field">Persona asignada <select value={form.personId ?? ''} onChange={(e) => setForm({ ...form, personId: e.target.value ? Number(e.target.value) : null })}><option value="">Sin asignar</option>{people.filter((person) => person.status === 'Activo').map((person) => <option key={person.id} value={person.id}>{person.name} — {person.areaName || 'Sin área'}</option>)}</select></label>
-            <label className="form-field">Tipo de equipo <select value={form.deviceType} onChange={(e) => setForm({ ...form, deviceType: e.target.value as EquipmentInput['deviceType'], laptopBrand: e.target.value === 'Laptop' ? form.laptopBrand : '' })}><option value="Escritorio">Computadora de escritorio</option><option value="Laptop">Laptop</option><option value="Impresora">Impresora</option><option value="Monitor">Monitor</option></select></label>
-            {form.deviceType !== 'Escritorio' && <label className="form-field">{form.deviceType === 'Laptop' ? 'Marca de laptop' : 'Marca'} <input required={form.deviceType === 'Laptop'} value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder={form.deviceType === 'Monitor' ? 'Ej. Samsung, LG, Dell' : 'Ej. HP, Epson, Canon'} /></label>}
+            <label className="form-field">Tipo de equipo <select value={form.deviceType} onChange={(e) => {
+              const deviceType = e.target.value as EquipmentInput['deviceType']
+              setForm({
+                ...form,
+                deviceType,
+                laptopBrand: deviceType === 'Laptop' ? form.laptopBrand : '',
+                serialNumber: deviceType === 'Monitor' ? form.serialNumber : '',
+              })
+            }}><option value="Escritorio">Computadora de escritorio</option><option value="Laptop">Laptop</option><option value="Impresora">Impresora</option><option value="Monitor">Monitor</option></select></label>
+            {form.deviceType !== 'Escritorio' && <label className="form-field">{form.deviceType === 'Laptop' ? 'Marca de laptop' : form.deviceType === 'Monitor' ? 'Marca del monitor' : 'Marca'} <input required={form.deviceType === 'Laptop'} value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder={form.deviceType === 'Monitor' ? 'Ej. Samsung, LG, Dell' : 'Ej. HP, Epson, Canon'} /></label>}
+            {form.deviceType === 'Monitor' && <label className="form-field">Número de serie <input maxLength={120} value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="Ej. SN-123456" /></label>}
             <label className="form-field">Dirección IP <input value={form.ipAddress} onChange={(e) => setForm({ ...form, ipAddress: e.target.value })} placeholder="Ej. 192.168.1.25" /></label>
             {(form.deviceType === 'Laptop' || form.deviceType === 'Escritorio') && <>
               <label className="form-field">Procesador <input value={form.processor} onChange={(e) => setForm({ ...form, processor: e.target.value })} placeholder="Marca y modelo" /></label>

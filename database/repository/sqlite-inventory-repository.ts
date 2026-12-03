@@ -63,6 +63,7 @@ class PersistedSqlJsDatabase implements Db {
 const equipmentSelect = `
   SELECT e.id, e.asset_tag AS assetTag, e.person_id AS personId, p.name AS personName,
     a.name AS areaName, e.device_type AS deviceType, e.laptop_brand AS laptopBrand,
+    e.serial_number AS serialNumber,
     e.ip_address AS ipAddress, e.processor, e.memory_gb AS memoryGb, e.graphics_card AS graphicsCard,
     e.disk_capacity_gb AS diskCapacityGb, e.disk_type AS diskType,
     e.operating_system AS operatingSystem, e.maintenance_done AS maintenanceDone,
@@ -115,7 +116,7 @@ export class SqliteInventoryRepository {
         FROM people p LEFT JOIN areas a ON a.id = p.area_id`).all(),
       equipment: this.db.prepare<SyncRow>(`SELECT e.id, e.sync_id AS syncId, e.asset_tag AS assetTag,
         p.sync_id AS personSyncId, e.device_type AS deviceType, e.laptop_brand AS laptopBrand,
-        e.ip_address AS ipAddress,
+        e.serial_number AS serialNumber, e.ip_address AS ipAddress,
         e.processor, e.memory_gb AS memoryGb, e.graphics_card AS graphicsCard,
         e.disk_capacity_gb AS diskCapacityGb, e.disk_type AS diskType,
         e.operating_system AS operatingSystem, e.maintenance_done AS maintenanceDone,
@@ -228,18 +229,18 @@ export class SqliteInventoryRepository {
         const personId = row.person_id
           ? this.db.prepare<{ id: number }>('SELECT id FROM people WHERE sync_id = ?').get(String(row.person_id))?.id ?? null
           : null
-        const values = [row.asset_tag, personId, row.device_type || 'Escritorio', row.laptop_brand || '', row.ip_address || '',
+        const values = [row.asset_tag, personId, row.device_type || 'Escritorio', row.laptop_brand || '', row.serial_number || '', row.ip_address || '',
           row.processor || '', row.memory_gb ?? null, row.graphics_card || '', row.disk_capacity_gb ?? null,
           row.disk_type || null, row.operating_system || null, row.maintenance_done ? 1 : 0,
           row.last_maintenance_date || null, row.status || 'Operativo', row.notes || '', updatedAt, syncId]
-        if (existing) this.db.prepare(`UPDATE equipment SET asset_tag = ?, person_id = ?, device_type = ?, laptop_brand = ?, ip_address = ?,
+        if (existing) this.db.prepare(`UPDATE equipment SET asset_tag = ?, person_id = ?, device_type = ?, laptop_brand = ?, serial_number = ?, ip_address = ?,
           processor = ?, memory_gb = ?, graphics_card = ?, disk_capacity_gb = ?, disk_type = ?,
           operating_system = ?, maintenance_done = ?, last_maintenance_date = ?, status = ?, notes = ?,
           sync_updated_at = ?, sync_deleted = 0 WHERE sync_id = ?`).run(...values)
-        else this.db.prepare(`INSERT INTO equipment (asset_tag, person_id, device_type, laptop_brand, ip_address, processor,
+        else this.db.prepare(`INSERT INTO equipment (asset_tag, person_id, device_type, laptop_brand, serial_number, ip_address, processor,
           memory_gb, graphics_card, disk_capacity_gb, disk_type, operating_system, maintenance_done,
           last_maintenance_date, status, notes, sync_id, sync_updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(...values.slice(0, -2), syncId, updatedAt)
       } else if (entityType === 'components') {
         const existing = this.db.prepare<{ id: number }>('SELECT id FROM components WHERE sync_id = ?').get(syncId)
@@ -332,9 +333,9 @@ export class SqliteInventoryRepository {
     const term = `%${search.trim()}%`
     const rows = this.db.prepare(`${equipmentSelect}
       WHERE e.sync_deleted = 0 AND (e.asset_tag LIKE ? OR e.ip_address LIKE ? OR p.name LIKE ? OR e.processor LIKE ? OR e.operating_system LIKE ?
-        OR e.device_type LIKE ? OR e.laptop_brand LIKE ?)
+        OR e.device_type LIKE ? OR e.laptop_brand LIKE ? OR e.serial_number LIKE ?)
       ORDER BY e.created_at DESC, e.asset_tag COLLATE NOCASE
-    `).all(term, term, term, term, term, term, term) as (Omit<Equipment, 'maintenanceDone'> & { maintenanceDone: number })[]
+    `).all(term, term, term, term, term, term, term, term) as (Omit<Equipment, 'maintenanceDone'> & { maintenanceDone: number })[]
     return rows.map((row) => ({ ...row, maintenanceDone: Boolean(row.maintenanceDone) }))
   }
 
@@ -342,6 +343,7 @@ export class SqliteInventoryRepository {
     const assetTag = required(input.assetTag, 'El identificador del equipo es obligatorio.')
     if (!['Laptop', 'Escritorio', 'Impresora', 'Monitor'].includes(input.deviceType)) throw new Error('El tipo de equipo seleccionado no es válido.')
     const laptopBrand = input.deviceType === 'Laptop' ? required(input.laptopBrand, 'La marca de la laptop es obligatoria.') : clean(input.laptopBrand)
+    const serialNumber = input.deviceType === 'Monitor' ? clean(input.serialNumber) : ''
     const isComputer = input.deviceType === 'Laptop' || input.deviceType === 'Escritorio'
     const memoryGb = input.memoryGb === null ? null : Number(input.memoryGb)
     if (memoryGb !== null && (!Number.isInteger(memoryGb) || memoryGb < 0)) throw new Error('La memoria debe ser un número entero igual o mayor que cero.')
@@ -360,20 +362,20 @@ export class SqliteInventoryRepository {
     const diskType = isComputer ? input.diskType || null : null
     const operatingSystem = isComputer ? input.operatingSystem || null : null
     if (id) {
-      const result = this.db.prepare(`UPDATE equipment SET asset_tag = ?, person_id = ?, device_type = ?, laptop_brand = ?,
+      const result = this.db.prepare(`UPDATE equipment SET asset_tag = ?, person_id = ?, device_type = ?, laptop_brand = ?, serial_number = ?,
         ip_address = ?, processor = ?, memory_gb = ?, graphics_card = ?, disk_capacity_gb = ?, disk_type = ?,
         operating_system = ?, maintenance_done = ?, last_maintenance_date = ?, status = ?, notes = ?, sync_updated_at = datetime('now') WHERE id = ?`)
-        .run(assetTag, input.personId || null, input.deviceType, laptopBrand, clean(input.ipAddress), processor, finalMemoryGb,
+        .run(assetTag, input.personId || null, input.deviceType, laptopBrand, serialNumber, clean(input.ipAddress), processor, finalMemoryGb,
           graphicsCard, finalDiskCapacityGb, diskType, operatingSystem,
           input.maintenanceDone ? 1 : 0, lastMaintenanceDate, input.status, clean(input.notes), id)
       if (!result.changes) throw new Error('No se encontró el equipo.')
       return this.listEquipment('').find((equipment) => equipment.id === id)!
     }
     const result = this.db.prepare(`INSERT INTO equipment
-      (asset_tag, person_id, device_type, laptop_brand, ip_address, processor, memory_gb, graphics_card, disk_capacity_gb, disk_type,
+      (asset_tag, person_id, device_type, laptop_brand, serial_number, ip_address, processor, memory_gb, graphics_card, disk_capacity_gb, disk_type,
        operating_system, maintenance_done, last_maintenance_date, status, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(assetTag, input.personId || null, input.deviceType, laptopBrand, clean(input.ipAddress), processor, finalMemoryGb,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(assetTag, input.personId || null, input.deviceType, laptopBrand, serialNumber, clean(input.ipAddress), processor, finalMemoryGb,
         graphicsCard, finalDiskCapacityGb, diskType, operatingSystem,
         input.maintenanceDone ? 1 : 0, lastMaintenanceDate, input.status, clean(input.notes))
     return this.listEquipment('').find((equipment) => equipment.id === Number(result.lastInsertRowid))!
