@@ -309,12 +309,14 @@ export function App() {
         {dataError && <p className="error-banner" role="alert">{dataError}</p>}
         {equipmentUpdateError && !selectedDetail && <p className="error-banner" role="alert">{equipmentUpdateError}</p>}
         {dataLoading ? <div className="table-state"><span className="loader" />Cargando inventario…</div> : <div className="table-scroll">
-          {section === 'equipment' && <table><thead><tr><th>Identificador</th><th>Tipo</th><th>Dirección IP</th><th>Persona asignada</th><th>Área</th><th>Mantenimiento</th><th>Estado</th></tr></thead>
-            <tbody>{data.equipment.filter((item) => matches([item.asset_tag, item.ip_address, item.device_type, item.status, item.maintenance_done ? 'realizado' : 'pendiente', peopleById.get(item.person_id ?? '')?.name], normalizedSearch)).map((item) => {
+          {section === 'equipment' && <table><thead><tr><th>Identificador</th><th>Tipo</th><th>Marca</th><th>Número de serie</th><th>Dirección IP</th><th>Persona asignada</th><th>Área</th><th>Mantenimiento</th><th>Estado</th></tr></thead>
+            <tbody>{data.equipment.filter((item) => matches([item.asset_tag, item.ip_address, item.device_type, item.laptop_brand, item.serial_number, item.status, item.maintenance_done ? 'realizado' : 'pendiente', peopleById.get(item.person_id ?? '')?.name], normalizedSearch)).map((item) => {
               const person = peopleById.get(item.person_id ?? '')
               return <tr key={item.id}>
                 <td className="emphasis"><button className="record-link" type="button" onClick={() => showEquipment(item)}>{item.asset_tag}</button></td>
-                <td>{item.device_type}</td><td>{item.ip_address || '—'}</td>
+                <td>{item.device_type}</td><td>{item.laptop_brand || '—'}</td>
+                <td>{item.device_type === 'Monitor' ? item.serial_number || '—' : '—'}</td>
+                <td>{item.ip_address || '—'}</td>
                 <td>{person?.name || 'Sin asignar'}</td><td>{person?.area_id ? areaNames.get(person.area_id) || '—' : '—'}</td>
                 <td>
                   <select
@@ -364,6 +366,7 @@ export function App() {
           <DetailGrid items={[
             ['Tipo de equipo', selectedDetail.record.device_type],
             ['Marca', selectedDetail.record.laptop_brand],
+            ['Número de serie', selectedDetail.record.device_type === 'Monitor' ? selectedDetail.record.serial_number : null],
             ['Procesador', selectedDetail.record.processor],
             ['Memoria RAM', selectedDetail.record.memory_gb === null ? null : `${selectedDetail.record.memory_gb} GB`],
             ['Tarjeta gráfica', selectedDetail.record.graphics_card],
@@ -411,7 +414,7 @@ export function App() {
 }
 
 function visibleCount(section: Section, data: PortalData, search: string, areas: Map<string, string>, people: Map<string, PortalData['people'][number]>): number {
-  if (section === 'equipment') return data.equipment.filter((item) => matches([item.asset_tag, item.ip_address, item.device_type, item.status, item.maintenance_done ? 'realizado' : 'pendiente', people.get(item.person_id ?? '')?.name], search)).length
+  if (section === 'equipment') return data.equipment.filter((item) => matches([item.asset_tag, item.ip_address, item.device_type, item.laptop_brand, item.serial_number, item.status, item.maintenance_done ? 'realizado' : 'pendiente', people.get(item.person_id ?? '')?.name], search)).length
   if (section === 'people') return data.people.filter((item) => matches([item.name, item.email, item.status, item.area_id ? areas.get(item.area_id) : ''], search)).length
   if (section === 'areas') return data.areas.filter((item) => matches([item.name], search)).length
   return data.pendingNotes.filter((item) => matches([item.title, item.content, item.completed ? 'completado' : 'pendiente'], search)).length

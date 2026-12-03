@@ -29,6 +29,7 @@ create table if not exists public.equipment (
   device_type text not null default 'Escritorio'
     check (device_type in ('Laptop', 'Escritorio', 'Impresora', 'Monitor')),
   laptop_brand text not null default '',
+  serial_number text not null default '',
   ip_address text not null default '',
   processor text not null default '',
   memory_gb integer check (memory_gb is null or memory_gb >= 0),

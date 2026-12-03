@@ -17,6 +17,7 @@ export interface EquipmentRecord {
   asset_tag: string
   device_type: string
   laptop_brand: string
+  serial_number: string
   ip_address: string
   processor: string
   memory_gb: number | null
