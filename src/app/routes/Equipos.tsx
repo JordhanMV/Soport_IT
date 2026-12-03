@@ -70,7 +70,7 @@ export function Equipos() {
   }
 
   return <>
-    <PageHeader title="Equipos" description="Administra computadoras, impresoras, monitores y sus asignaciones.">
+    <PageHeader title="Equipos" description="Registra computadoras e impresoras. Los datos del monitor se guardan dentro de la computadora de escritorio.">
       <Button appearance="secondary" icon={<ArrowDownload20Regular />} disabled={exporting} onClick={() => void exportPdf()}>{exporting ? 'Generando PDF…' : 'Descargar PDF'}</Button>
       <Button appearance="primary" icon={<Add20Regular />} onClick={() => start()}>Nuevo equipo</Button>
     </PageHeader>
@@ -87,8 +87,8 @@ export function Equipos() {
         <thead><tr><th>Equipo</th><th>Tipo</th><th>Número de serie</th><th>Dirección IP</th><th>Sistema operativo</th><th>Persona asignada</th><th>Procesador</th><th>Memoria</th><th>Tarjeta gráfica</th><th>Almacenamiento</th><th>Mantenimiento</th><th>Componentes</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr></thead>
         <tbody>{rows.map((item) => <tr key={item.id}>
           <td><strong className="table-primary">{item.assetTag}</strong><span className="table-secondary">{item.areaName || 'Sin área'}</span></td>
-          <td>{item.deviceType}{item.laptopBrand ? <span className="table-secondary">{item.laptopBrand}</span> : null}</td>
-          <td>{item.deviceType === 'Monitor' ? item.serialNumber || '—' : '—'}</td>
+          <td>{item.deviceType}{item.laptopBrand ? <span className="table-secondary">{item.deviceType === 'Escritorio' ? `Monitor: ${item.laptopBrand}` : item.laptopBrand}</span> : null}</td>
+          <td>{item.deviceType === 'Escritorio' || item.deviceType === 'Monitor' ? item.serialNumber || '—' : '—'}</td>
           <td>{item.ipAddress || '—'}</td>
           <td>{item.operatingSystem || '—'}</td>
           <td>{item.personName || <span className="muted">Sin asignar</span>}</td>
@@ -112,17 +112,32 @@ export function Equipos() {
             <label className="form-field">Persona asignada <select value={form.personId ?? ''} onChange={(e) => setForm({ ...form, personId: e.target.value ? Number(e.target.value) : null })}><option value="">Sin asignar</option>{people.filter((person) => person.status === 'Activo').map((person) => <option key={person.id} value={person.id}>{person.name} — {person.areaName || 'Sin área'}</option>)}</select></label>
             <label className="form-field">Tipo de equipo <select value={form.deviceType} onChange={(e) => {
               const deviceType = e.target.value as EquipmentInput['deviceType']
+              const monitorDetails = deviceType === 'Escritorio' || deviceType === 'Monitor'
+              const previousMonitorDetails = form.deviceType === 'Escritorio' || form.deviceType === 'Monitor'
+              const preserveBrand = deviceType === 'Laptop'
+                ? form.deviceType === 'Laptop'
+                : deviceType === 'Impresora'
+                  ? form.deviceType === 'Impresora'
+                  : monitorDetails && previousMonitorDetails
               setForm({
                 ...form,
                 deviceType,
-                laptopBrand: deviceType === 'Laptop' ? form.laptopBrand : '',
-                serialNumber: deviceType === 'Monitor' ? form.serialNumber : '',
+                laptopBrand: preserveBrand ? form.laptopBrand : '',
+                serialNumber: monitorDetails ? form.serialNumber : '',
               })
-            }}><option value="Escritorio">Computadora de escritorio</option><option value="Laptop">Laptop</option><option value="Impresora">Impresora</option><option value="Monitor">Monitor</option></select></label>
-            {form.deviceType !== 'Escritorio' && <label className="form-field">{form.deviceType === 'Laptop' ? 'Marca de laptop' : form.deviceType === 'Monitor' ? 'Marca del monitor' : 'Marca'} <input required={form.deviceType === 'Laptop'} value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder={form.deviceType === 'Monitor' ? 'Ej. Samsung, LG, Dell' : 'Ej. HP, Epson, Canon'} /></label>}
-            {form.deviceType === 'Monitor' && <label className="form-field">Número de serie <input maxLength={120} value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="Ej. SN-123456" /></label>}
+            }}><option value="Escritorio">Computadora de escritorio</option><option value="Laptop">Laptop</option><option value="Impresora">Impresora</option>{editing?.deviceType === 'Monitor' && <option value="Monitor">Monitor (registro anterior)</option>}</select></label>
+            {form.deviceType === 'Laptop' && <label className="form-field">Marca de laptop <input required value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder="Ej. HP, Lenovo, Dell" /></label>}
+            {form.deviceType === 'Impresora' && <label className="form-field">Marca <input value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder="Ej. Epson, Canon" /></label>}
+            {form.deviceType === 'Monitor' && <>
+              <label className="form-field">Marca del monitor <input value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder="Ej. Samsung, LG, Dell" /></label>
+              <label className="form-field">Número de serie del monitor <input maxLength={120} value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="Ej. SN-123456" /></label>
+            </>}
             <label className="form-field">Dirección IP <input value={form.ipAddress} onChange={(e) => setForm({ ...form, ipAddress: e.target.value })} placeholder="Ej. 192.168.1.25" /></label>
             {(form.deviceType === 'Laptop' || form.deviceType === 'Escritorio') && <>
+              {form.deviceType === 'Escritorio' && <>
+                <label className="form-field">Marca del monitor <input value={form.laptopBrand} onChange={(e) => setForm({ ...form, laptopBrand: e.target.value })} placeholder="Ej. Samsung, LG, Dell" /></label>
+                <label className="form-field">Número de serie del monitor <input maxLength={120} value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="Ej. SN-123456" /></label>
+              </>}
               <label className="form-field">Procesador <input value={form.processor} onChange={(e) => setForm({ ...form, processor: e.target.value })} placeholder="Marca y modelo" /></label>
               <label className="form-field">Memoria RAM (GB) <input type="number" min="0" step="1" value={form.memoryGb ?? ''} onChange={(e) => setForm({ ...form, memoryGb: e.target.value ? Number(e.target.value) : null })} placeholder="Ej. 16" /></label>
               <label className="form-field">Tarjeta gráfica <input value={form.graphicsCard} onChange={(e) => setForm({ ...form, graphicsCard: e.target.value })} placeholder="Marca y modelo" /></label>

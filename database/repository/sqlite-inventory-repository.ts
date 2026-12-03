@@ -343,7 +343,7 @@ export class SqliteInventoryRepository {
     const assetTag = required(input.assetTag, 'El identificador del equipo es obligatorio.')
     if (!['Laptop', 'Escritorio', 'Impresora', 'Monitor'].includes(input.deviceType)) throw new Error('El tipo de equipo seleccionado no es válido.')
     const laptopBrand = input.deviceType === 'Laptop' ? required(input.laptopBrand, 'La marca de la laptop es obligatoria.') : clean(input.laptopBrand)
-    const serialNumber = input.deviceType === 'Monitor' ? clean(input.serialNumber) : ''
+    const serialNumber = input.deviceType === 'Monitor' || input.deviceType === 'Escritorio' ? clean(input.serialNumber) : ''
     const isComputer = input.deviceType === 'Laptop' || input.deviceType === 'Escritorio'
     const memoryGb = input.memoryGb === null ? null : Number(input.memoryGb)
     if (memoryGb !== null && (!Number.isInteger(memoryGb) || memoryGb < 0)) throw new Error('La memoria debe ser un número entero igual o mayor que cero.')

@@ -259,7 +259,7 @@ describe('SQLite local repository', () => {
     repository.close()
   })
 
-  it('persists printers and monitors as equipment types', async () => {
+  it('stores monitor details inside desktop equipment and preserves legacy monitor records', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'inventory-device-types-test-'))
     temporaryFolders.push(folder)
     const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
@@ -270,6 +270,12 @@ describe('SQLite local repository', () => {
       operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
       status: 'Operativo', notes: 'Red',
     })
+    const desktop = repository.saveEquipment({
+      assetTag: 'PC-001', personId: null, deviceType: 'Escritorio', laptopBrand: 'LG', serialNumber: 'LG-SN-100',
+      ipAddress: '', processor: 'Intel Core i5', memoryGb: 16, graphicsCard: '', diskCapacityGb: 512, diskType: 'SSD',
+      operatingSystem: 'Windows 11', maintenanceDone: false, lastMaintenanceDate: null,
+      status: 'Operativo', notes: '',
+    })
     const monitor = repository.saveEquipment({
       assetTag: 'MON-001',       personId: null, deviceType: 'Monitor', laptopBrand: 'Dell', serialNumber: 'DELL-SN-042', ipAddress: '',
       processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
@@ -278,7 +284,9 @@ describe('SQLite local repository', () => {
     })
 
     expect(printer).toMatchObject({ deviceType: 'Impresora', laptopBrand: 'Epson', processor: '', memoryGb: null })
+    expect(desktop).toMatchObject({ deviceType: 'Escritorio', laptopBrand: 'LG', serialNumber: 'LG-SN-100', memoryGb: 16 })
     expect(monitor).toMatchObject({ deviceType: 'Monitor', laptopBrand: 'Dell', serialNumber: 'DELL-SN-042', operatingSystem: null })
+    expect(repository.listEquipment('LG-SN-100')).toMatchObject([{ assetTag: 'PC-001', serialNumber: 'LG-SN-100' }])
     expect(repository.listEquipment('DELL-SN-042')).toMatchObject([{ assetTag: 'MON-001', serialNumber: 'DELL-SN-042' }])
     repository.close()
   })

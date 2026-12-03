@@ -17,8 +17,9 @@ export function generateInventoryReportHtml(people: PersonReportRecord[], equipm
         <h3>${escapeHtml(item.assetTag)} <span>${escapeHtml(item.status)}</span></h3>
         <dl>
           ${detail('Área', item.areaName)}
-          ${detail('Tipo', item.laptopBrand ? `${item.deviceType} — ${item.laptopBrand}` : item.deviceType)}
-          ${detail('Número de serie', item.deviceType === 'Monitor' ? item.serialNumber : null)}
+          ${detail('Tipo', item.deviceType)}
+          ${detail(item.deviceType === 'Escritorio' || item.deviceType === 'Monitor' ? 'Marca del monitor' : 'Marca', item.laptopBrand)}
+          ${detail('Número de serie del monitor', item.deviceType === 'Escritorio' || item.deviceType === 'Monitor' ? item.serialNumber : null)}
           ${detail('Dirección IP', item.ipAddress)}
           ${detail('Persona asignada', item.personName)}
           ${detail('Procesador', item.processor)}

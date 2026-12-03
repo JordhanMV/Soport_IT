@@ -314,8 +314,8 @@ export function App() {
               const person = peopleById.get(item.person_id ?? '')
               return <tr key={item.id}>
                 <td className="emphasis"><button className="record-link" type="button" onClick={() => showEquipment(item)}>{item.asset_tag}</button></td>
-                <td>{item.device_type}</td><td>{item.laptop_brand || '—'}</td>
-                <td>{item.device_type === 'Monitor' ? item.serial_number || '—' : '—'}</td>
+                <td>{item.device_type}</td><td>{item.laptop_brand ? item.device_type === 'Escritorio' ? `Monitor: ${item.laptop_brand}` : item.laptop_brand : '—'}</td>
+                <td>{item.device_type === 'Escritorio' || item.device_type === 'Monitor' ? item.serial_number || '—' : '—'}</td>
                 <td>{item.ip_address || '—'}</td>
                 <td>{person?.name || 'Sin asignar'}</td><td>{person?.area_id ? areaNames.get(person.area_id) || '—' : '—'}</td>
                 <td>
@@ -365,8 +365,8 @@ export function App() {
         {selectedDetail.kind === 'equipment' ? <>
           <DetailGrid items={[
             ['Tipo de equipo', selectedDetail.record.device_type],
-            ['Marca', selectedDetail.record.laptop_brand],
-            ['Número de serie', selectedDetail.record.device_type === 'Monitor' ? selectedDetail.record.serial_number : null],
+            [selectedDetail.record.device_type === 'Escritorio' || selectedDetail.record.device_type === 'Monitor' ? 'Marca del monitor' : 'Marca', selectedDetail.record.laptop_brand],
+            ['Número de serie del monitor', selectedDetail.record.device_type === 'Escritorio' || selectedDetail.record.device_type === 'Monitor' ? selectedDetail.record.serial_number : null],
             ['Procesador', selectedDetail.record.processor],
             ['Memoria RAM', selectedDetail.record.memory_gb === null ? null : `${selectedDetail.record.memory_gb} GB`],
             ['Tarjeta gráfica', selectedDetail.record.graphics_card],

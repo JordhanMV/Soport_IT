@@ -27,19 +27,21 @@ describe('inventory PDF report HTML', () => {
     expect(html).not.toContain('Notas y pendientes')
   })
 
-  it('includes the serial number for monitors only', () => {
-    const monitor: Equipment = {
-      id: 2, assetTag: 'MON-001', personId: null, personName: null, areaName: null,
-      deviceType: 'Monitor', laptopBrand: 'Dell', serialNumber: 'DELL-SN-042', ipAddress: '',
-      processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null, operatingSystem: null,
+  it('includes monitor brand and serial on the desktop equipment record', () => {
+    const desktop: Equipment = {
+      id: 2, assetTag: 'PC-001', personId: null, personName: null, areaName: null,
+      deviceType: 'Escritorio', laptopBrand: 'LG', serialNumber: 'LG-SN-100', ipAddress: '',
+      processor: 'Intel Core i5', memoryGb: 16, graphicsCard: '', diskCapacityGb: 512, diskType: 'SSD', operatingSystem: 'Windows 11',
       maintenanceDone: false, lastMaintenanceDate: null, status: 'Operativo', notes: '',
       componentCount: 0, createdAt: '2026-11-20',
     }
 
-    const html = generateInventoryReportHtml([], [monitor])
+    const html = generateInventoryReportHtml([], [desktop])
 
-    expect(html).toContain('Número de serie')
-    expect(html).toContain('DELL-SN-042')
+    expect(html).toContain('Marca del monitor')
+    expect(html).toContain('LG')
+    expect(html).toContain('Número de serie del monitor')
+    expect(html).toContain('LG-SN-100')
   })
 
   it('escapes user-provided HTML instead of interpreting it as markup', () => {
