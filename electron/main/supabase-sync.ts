@@ -255,6 +255,8 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
     await pushTable(client, 'equipment', workspaceId, 'equipment', snapshot.equipment, 'asset_tag', (row) => ({
       id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId, asset_tag: row.assetTag, person_id: row.personSyncId || null,
       device_type: row.deviceType, laptop_brand: row.laptopBrand, serial_number: row.serialNumber,
+      purchase_date: row.purchaseDate, supplier: row.supplier, purchase_price: row.purchasePrice,
+      warranty_expiry_date: row.warrantyExpiryDate,
       ip_address: row.ipAddress, processor: row.processor,
       memory_gb: row.memoryGb, graphics_card: row.graphicsCard, disk_capacity_gb: row.diskCapacityGb,
       disk_type: row.diskType, operating_system: row.operatingSystem,
@@ -273,12 +275,20 @@ async function synchronize(client: SupabaseClient, repository: SqliteInventoryRe
       completed: Boolean(row.completed), created_at: row.createdAt,
       updated_at: row.syncUpdatedAt, deleted_at: null,
     }), snapshot, repository)
+    await pushTable(client, 'maintenance_records', workspaceId, 'maintenanceRecords', snapshot.maintenanceRecords, null, (row) => ({
+      id: String(row.syncId), owner_id: ownerId, workspace_id: workspaceId,
+      equipment_id: row.equipmentSyncId || null, maintenance_date: row.maintenanceDate,
+      maintenance_type: row.maintenanceType, technician: row.technician, description: row.description,
+      cost: row.cost, next_maintenance_date: row.nextMaintenanceDate, created_at: row.createdAt,
+      updated_at: row.syncUpdatedAt, deleted_at: null,
+    }), snapshot, repository)
 
     await pullTable(client, 'areas', workspaceId, snapshot.areas, 'areas', repository)
     await pullTable(client, 'people', workspaceId, snapshot.people, 'people', repository)
     await pullTable(client, 'equipment', workspaceId, snapshot.equipment, 'equipment', repository)
     await pullTable(client, 'components', workspaceId, snapshot.components, 'components', repository)
     await pullTable(client, 'pending_notes', workspaceId, snapshot.pendingNotes, 'pendingNotes', repository)
+    await pullTable(client, 'maintenance_records', workspaceId, snapshot.maintenanceRecords, 'maintenanceRecords', repository)
 
     return { state: 'synced', email: userData.user.email ?? undefined, role, synchronizedAt: new Date().toISOString() }
   } catch (error) {
@@ -349,7 +359,7 @@ async function pushTable(
   client: SupabaseClient,
   table: string,
   workspaceId: string,
-  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes',
+  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes' | 'maintenanceRecords',
   rows: SyncRow[],
   naturalKey: 'name' | 'asset_tag' | null,
   map: (row: SyncRow) => SyncRow,
@@ -357,8 +367,10 @@ async function pushTable(
   repository: SqliteInventoryRepository,
 ): Promise<void> {
   const columns = entityType === 'equipment'
-    ? 'id,updated_at,deleted_at,asset_tag,person_id,device_type,laptop_brand,serial_number,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,maintenance_done,last_maintenance_date,status,notes'
-    : naturalKey ? `id,updated_at,deleted_at,${naturalKey}` : 'id,updated_at,deleted_at'
+    ? 'id,updated_at,deleted_at,asset_tag,person_id,device_type,laptop_brand,serial_number,purchase_date,supplier,purchase_price,warranty_expiry_date,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,maintenance_done,last_maintenance_date,status,notes'
+    : entityType === 'maintenanceRecords'
+      ? 'id,updated_at,deleted_at,equipment_id,maintenance_date,maintenance_type,technician,description,cost,next_maintenance_date'
+      : naturalKey ? `id,updated_at,deleted_at,${naturalKey}` : 'id,updated_at,deleted_at'
   const { data, error: fetchError } = await client.from(table).select(columns).eq('workspace_id', workspaceId)
   if (fetchError) throw new Error(`No se pudieron consultar ${table}: ${describeError(fetchError)}`)
   const remoteRows = parseRemoteRows(data)
@@ -641,7 +653,7 @@ function nullableSyncString(value: unknown): string | null {
 
 function updateSnapshotReferences(
   snapshot: ReturnType<SqliteInventoryRepository['syncSnapshot']>,
-  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes',
+  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes' | 'maintenanceRecords',
   previousId: string,
   replacementId: string,
 ): void {
@@ -650,7 +662,7 @@ function updateSnapshotReferences(
     : entityType === 'people'
       ? snapshot.equipment
       : entityType === 'equipment'
-        ? snapshot.components
+        ? [...snapshot.components, ...snapshot.maintenanceRecords]
         : []
   const referenceColumn = entityType === 'areas'
     ? 'areaSyncId'
@@ -667,7 +679,7 @@ async function pullTable(
   table: string,
   workspaceId: string,
   localRows: SyncRow[],
-  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes',
+  entityType: 'areas' | 'people' | 'equipment' | 'components' | 'pendingNotes' | 'maintenanceRecords',
   repository: SqliteInventoryRepository,
 ): Promise<void> {
   const { data, error } = await client.from(table).select('*').eq('workspace_id', workspaceId)

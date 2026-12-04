@@ -34,6 +34,10 @@ export interface Equipment {
   deviceType: 'Laptop' | 'Escritorio' | 'Impresora' | 'Monitor'
   laptopBrand: string
   serialNumber: string
+  purchaseDate: string | null
+  supplier: string
+  purchasePrice: number | null
+  warrantyExpiryDate: string | null
   ipAddress: string
   processor: string
   memoryGb: number | null
@@ -61,6 +65,23 @@ export interface InventoryComponent {
   createdAt: string
 }
 
+export interface MaintenanceRecord {
+  id: number
+  equipmentId: number | null
+  assetTag: string | null
+  maintenanceDate: string
+  maintenanceType: 'Preventivo' | 'Correctivo'
+  technician: string
+  description: string
+  cost: number | null
+  nextMaintenanceDate: string | null
+  createdAt: string
+}
+
+export type MaintenanceRecordInput = Pick<MaintenanceRecord,
+  'equipmentId' | 'maintenanceDate' | 'maintenanceType' | 'technician' | 'description' | 'cost' | 'nextMaintenanceDate'
+>
+
 export interface PasswordEntry {
   id: number
   title: string
@@ -86,7 +107,11 @@ export interface DashboardSummary {
   equipmentCount: number
   componentCount: number
   unassignedEquipment: number
+  maintenancePending: number
+  equipmentStatusCounts: Record<EquipmentStatus, number>
+  equipmentTypeCounts: { deviceType: Equipment['deviceType']; count: number }[]
   recentEquipment: Equipment[]
+  recentPeople: Person[]
 }
 
 export interface SyncStatus {
@@ -137,6 +162,7 @@ export type SupabaseAccountsResult =
 
 export type PersonInput = Pick<Person, 'name' | 'email' | 'phone' | 'areaId' | 'status'>
 export type EquipmentInput = Pick<Equipment, 'assetTag' | 'personId' | 'deviceType' | 'laptopBrand' | 'serialNumber' | 'ipAddress' | 'processor' | 'memoryGb' | 'graphicsCard' | 'diskCapacityGb' | 'diskType' | 'operatingSystem' | 'maintenanceDone' | 'lastMaintenanceDate' | 'status' | 'notes'>
+  & Partial<Pick<Equipment, 'purchaseDate' | 'supplier' | 'purchasePrice' | 'warrantyExpiryDate'>>
 export type ComponentInput = Pick<InventoryComponent, 'name' | 'category' | 'brand' | 'model' | 'serialNumber' | 'equipmentId'>
 export type PasswordInput = Pick<PasswordEntry, 'title' | 'username' | 'password' | 'url' | 'notes'>
 export type PendingNoteInput = Pick<PendingNote, 'title' | 'content' | 'completed'>

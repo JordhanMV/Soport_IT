@@ -7,6 +7,7 @@ describe('inventory PDF report HTML', () => {
     const equipment: Equipment = {
       id: 1, assetTag: 'OPS-001', personId: 1, personName: 'Lucía Torres', areaName: 'Operaciones',
       deviceType: 'Laptop', laptopBrand: 'Dell', serialNumber: '', ipAddress: '192.168.10.15', processor: 'Intel Core i5', memoryGb: 16,
+      purchaseDate: null, supplier: '', purchasePrice: null, warrantyExpiryDate: null,
       graphicsCard: 'Intel UHD', diskCapacityGb: 512, diskType: 'SSD', operatingSystem: 'Windows 11',
       maintenanceDone: true, lastMaintenanceDate: '2026-11-20', status: 'Operativo',
       notes: 'NO INCLUIR ESTA NOTA', componentCount: 2, createdAt: '2026-11-20',
@@ -31,6 +32,7 @@ describe('inventory PDF report HTML', () => {
     const desktop: Equipment = {
       id: 2, assetTag: 'PC-001', personId: null, personName: null, areaName: null,
       deviceType: 'Escritorio', laptopBrand: 'LG', serialNumber: 'LG-SN-100', ipAddress: '',
+      purchaseDate: null, supplier: '', purchasePrice: null, warrantyExpiryDate: null,
       processor: 'Intel Core i5', memoryGb: 16, graphicsCard: '', diskCapacityGb: 512, diskType: 'SSD', operatingSystem: 'Windows 11',
       maintenanceDone: false, lastMaintenanceDate: null, status: 'Operativo', notes: '',
       componentCount: 0, createdAt: '2026-11-20',

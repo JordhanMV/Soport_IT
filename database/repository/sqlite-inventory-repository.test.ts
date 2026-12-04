@@ -27,15 +27,16 @@ describe('SQLite local repository', () => {
     let database = new SQL.Database(readFileSync(path))
     expect(database.exec('SELECT id FROM schema_migrations')).toEqual([{
       columns: ['id'],
-      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address'], ['009-equipment-serial-number']],
+      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address'], ['009-equipment-serial-number'], ['010-purchase-and-maintenance-history']],
     }])
     expect(database.exec(`
       SELECT
         (SELECT COUNT(*) FROM areas) AS areas,
         (SELECT COUNT(*) FROM people) AS people,
         (SELECT COUNT(*) FROM equipment) AS equipment,
-        (SELECT COUNT(*) FROM components) AS components
-    `)[0].values).toEqual([[0, 0, 0, 0]])
+        (SELECT COUNT(*) FROM components) AS components,
+        (SELECT COUNT(*) FROM maintenance_records) AS maintenance_records
+    `)[0].values).toEqual([[0, 0, 0, 0, 0]])
     database.close()
 
     repository = await SqliteInventoryRepository.open(path)
@@ -43,7 +44,7 @@ describe('SQLite local repository', () => {
     database = new SQL.Database(readFileSync(path))
     expect(database.exec('SELECT id FROM schema_migrations')).toEqual([{
       columns: ['id'],
-      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address'], ['009-equipment-serial-number']],
+      values: [['001-initial-schema'], ['002-equipment-specifications'], ['003-equipment-maintenance'], ['004-password-manager'], ['005-pending-notes'], ['006-equipment-device-types'], ['007-sync-metadata'], ['008-equipment-ip-address'], ['009-equipment-serial-number'], ['010-purchase-and-maintenance-history']],
     }])
     database.close()
   })
@@ -54,11 +55,14 @@ describe('SQLite local repository', () => {
     const path = join(folder, 'inventory.sqlite')
     let repository = await SqliteInventoryRepository.open(path)
 
-    expect(repository.dashboard()).toMatchObject({ peopleCount: 0, equipmentCount: 0, componentCount: 0, unassignedEquipment: 0 })
+    expect(repository.dashboard()).toMatchObject({
+      peopleCount: 0, equipmentCount: 0, componentCount: 0, unassignedEquipment: 0, recentPeople: [],
+    })
     const area = repository.saveArea('Finanzas')
     const person = repository.savePerson({ name: 'Mariana López', email: 'mariana@example.test', phone: '', areaId: area.id, status: 'Activo' })
     const device = repository.saveEquipment({
       assetTag: 'FIN-042', personId: person.id, deviceType: 'Laptop', laptopBrand: 'Lenovo',
+      purchaseDate: '2026-01-15', supplier: 'TecnoCentro', purchasePrice: 18500, warrantyExpiryDate: '2027-01-15',
       ipAddress: '192.168.1.42',
       processor: 'Intel Core i5', memoryGb: 16, graphicsCard: 'Intel Iris Xe',
       diskCapacityGb: 512, diskType: 'SSD', status: 'Operativo', notes: '',
@@ -68,7 +72,10 @@ describe('SQLite local repository', () => {
 
     expect(repository.listPeople('mariana')[0]).toMatchObject({ name: 'Mariana López', areaName: 'Finanzas', assetTag: 'FIN-042' })
     expect(repository.listComponents('SN-1')[0]).toMatchObject({ name: 'Memoria', assetTag: 'FIN-042' })
-    expect(repository.dashboard()).toMatchObject({ peopleCount: 1, equipmentCount: 1, componentCount: 1, unassignedEquipment: 0 })
+    expect(repository.dashboard()).toMatchObject({
+      peopleCount: 1, equipmentCount: 1, componentCount: 1, unassignedEquipment: 0,
+      recentPeople: [{ id: person.id, name: 'Mariana López', areaName: 'Finanzas', equipmentId: device.id, assetTag: 'FIN-042' }],
+    })
     repository.close()
 
     repository = await SqliteInventoryRepository.open(path)
@@ -76,9 +83,68 @@ describe('SQLite local repository', () => {
       assetTag: 'FIN-042', personName: 'Mariana López', componentCount: 1,
       ipAddress: '192.168.1.42',
       deviceType: 'Laptop', laptopBrand: 'Lenovo', graphicsCard: 'Intel Iris Xe', diskCapacityGb: 512, diskType: 'SSD',
+      purchaseDate: '2026-01-15', supplier: 'TecnoCentro', purchasePrice: 18500, warrantyExpiryDate: '2027-01-15',
       operatingSystem: 'Windows 11', maintenanceDone: true, lastMaintenanceDate: '2026-11-20',
     })
+
     expect(repository.listEquipment('192.168.1.42')).toHaveLength(1)
+    repository.close()
+  })
+
+  it('stores purchase data and a maintenance history that remains after equipment removal', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-maintenance-history-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const equipment = repository.saveEquipment({
+      assetTag: 'OPS-004', personId: null, deviceType: 'Escritorio', laptopBrand: '', serialNumber: '',
+      purchaseDate: '2026-02-01', supplier: 'Proveedor Uno', purchasePrice: 9500, warrantyExpiryDate: '2027-02-01',
+      ipAddress: '', processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
+      operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null, status: 'Operativo', notes: '',
+    })
+    const record = repository.saveMaintenanceRecord({
+      equipmentId: equipment.id, maintenanceDate: '2026-06-15', maintenanceType: 'Preventivo',
+      technician: 'Ana', description: 'Limpieza y revisión general', cost: 450, nextMaintenanceDate: '2026-12-15',
+    })
+
+    expect(repository.listEquipment('Proveedor Uno')).toMatchObject([{
+      assetTag: 'OPS-004', purchaseDate: '2026-02-01', purchasePrice: 9500, warrantyExpiryDate: '2027-02-01',
+    }])
+    expect(repository.listMaintenanceRecords('Ana')).toMatchObject([{
+      id: record.id, assetTag: 'OPS-004', maintenanceType: 'Preventivo', cost: 450,
+    }])
+    expect(repository.syncSnapshot().maintenanceRecords).toMatchObject([{
+      syncId: expect.any(String), equipmentSyncId: expect.any(String), description: 'Limpieza y revisión general',
+    }])
+    expect(() => repository.saveMaintenanceRecord({
+      equipmentId: equipment.id, maintenanceDate: '2026-02-30', maintenanceType: 'Correctivo',
+      technician: '', description: 'Prueba', cost: null, nextMaintenanceDate: null,
+    })).toThrow('La fecha del mantenimiento es obligatoria')
+
+    repository.deleteEquipment(equipment.id)
+    expect(repository.listMaintenanceRecords()).toMatchObject([{ id: record.id, equipmentId: null, assetTag: null }])
+    repository.close()
+  })
+
+  it('merges maintenance records received from the shared workspace', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-maintenance-sync-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const equipment = repository.saveEquipment({
+      assetTag: 'OPS-005', personId: null, deviceType: 'Laptop', laptopBrand: 'Lenovo', serialNumber: '',
+      ipAddress: '', processor: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null,
+      operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null, status: 'Operativo', notes: '',
+    })
+    const equipmentSyncId = String(repository.syncSnapshot().equipment[0].syncId)
+    repository.mergeRemote('maintenanceRecords', [{
+      id: 'shared-maintenance-id', equipment_id: equipmentSyncId, maintenance_date: '2026-07-12',
+      maintenance_type: 'Correctivo', technician: 'Luis', description: 'Cambio de teclado',
+      cost: 300, next_maintenance_date: null, created_at: '2026-07-12T10:00:00.000Z',
+      updated_at: '2026-07-12T10:00:00.000Z', deleted_at: null,
+    }])
+
+    expect(repository.listMaintenanceRecords()).toMatchObject([{
+      equipmentId: equipment.id, assetTag: 'OPS-005', maintenanceType: 'Correctivo', description: 'Cambio de teclado',
+    }])
     repository.close()
   })
 
@@ -288,6 +354,15 @@ describe('SQLite local repository', () => {
     expect(monitor).toMatchObject({ deviceType: 'Monitor', laptopBrand: 'Dell', serialNumber: 'DELL-SN-042', operatingSystem: null })
     expect(repository.listEquipment('LG-SN-100')).toMatchObject([{ assetTag: 'PC-001', serialNumber: 'LG-SN-100' }])
     expect(repository.listEquipment('DELL-SN-042')).toMatchObject([{ assetTag: 'MON-001', serialNumber: 'DELL-SN-042' }])
+    expect(repository.dashboard()).toMatchObject({
+      equipmentCount: 3,
+      equipmentStatusCounts: { Operativo: 3, Mantenimiento: 0, Baja: 0 },
+      equipmentTypeCounts: [
+        { deviceType: 'Escritorio', count: 1 },
+        { deviceType: 'Impresora', count: 1 },
+        { deviceType: 'Monitor', count: 1 },
+      ],
+    })
     repository.close()
   })
 

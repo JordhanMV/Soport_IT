@@ -45,13 +45,14 @@ Deno.serve(async (request) => {
   if (typeof workspaceId !== 'string') return json({ message: 'The shared inventory workspace could not be identified.' }, 500)
 
   try {
-    const [areas, people, equipment, pendingNotes] = await Promise.all([
+    const [areas, people, equipment, pendingNotes, maintenanceRecords] = await Promise.all([
       fetchWorkspaceRows(adminClient, 'areas', 'id,name', workspaceId, 'name'),
       fetchWorkspaceRows(adminClient, 'people', 'id,name,email,phone,status,area_id', workspaceId, 'name'),
-      fetchWorkspaceRows(adminClient, 'equipment', 'id,asset_tag,device_type,laptop_brand,serial_number,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,status,person_id,maintenance_done,last_maintenance_date,notes', workspaceId, 'asset_tag'),
+      fetchWorkspaceRows(adminClient, 'equipment', 'id,asset_tag,device_type,laptop_brand,serial_number,purchase_date,supplier,purchase_price,warranty_expiry_date,ip_address,processor,memory_gb,graphics_card,disk_capacity_gb,disk_type,operating_system,status,person_id,maintenance_done,last_maintenance_date,notes', workspaceId, 'asset_tag'),
       fetchWorkspaceRows(adminClient, 'pending_notes', 'id,title,content,completed', workspaceId, 'created_at'),
+      fetchWorkspaceRows(adminClient, 'maintenance_records', 'id,equipment_id,maintenance_date,maintenance_type,technician,description,cost,next_maintenance_date', workspaceId, 'maintenance_date'),
     ])
-    return json({ areas, people, equipment, pendingNotes }, 200)
+    return json({ areas, people, equipment, pendingNotes, maintenanceRecords }, 200)
   } catch (error) {
     return json({ message: error instanceof Error ? error.message : String(error) }, 500)
   }

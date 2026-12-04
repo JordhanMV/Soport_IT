@@ -2,23 +2,28 @@ import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { Button, Input, Spinner } from '@fluentui/react-components'
 import { Add20Regular, Search20Regular, Edit20Regular, Delete20Regular, ArrowDownload20Regular } from '@fluentui/react-icons'
 import { inventoryApi } from '../../api'
+import { useSearchParams } from 'react-router-dom'
 import type { Equipment, EquipmentInput, Person } from '../../shared/types'
 import { PageHeader } from '../../components/PageHeader'
 import { EmptyState, Feedback } from '../../components/Feedback'
+import { InventoryDetailDialog } from '../../components/InventoryDetailDialog'
 import { Status } from './Panel'
 
 const blank: EquipmentInput = {
   assetTag: '', personId: null, deviceType: 'Escritorio', laptopBrand: '', serialNumber: '', processor: '',
   ipAddress: '', memoryGb: null, graphicsCard: '', diskCapacityGb: null, diskType: null, status: 'Operativo', notes: '',
   operatingSystem: null, maintenanceDone: false, lastMaintenanceDate: null,
+  purchaseDate: null, supplier: '', purchasePrice: null, warrantyExpiryDate: null,
 }
 
 export function Equipos() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [rows, setRows] = useState<Equipment[]>([])
   const [people, setPeople] = useState<Person[]>([])
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Equipment | null>(null)
+  const [selectedEquipment, setSelectedEquipment] = useState<Equipment | null>(null)
   const [form, setForm] = useState<EquipmentInput>(blank)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -33,6 +38,13 @@ export function Equipos() {
   }, [query])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { inventoryApi.people().then(setPeople).catch((reason: unknown) => setError(messageOf(reason))) }, [])
+  useEffect(() => {
+    const editId = Number(searchParams.get('editar'))
+    if (!loading && editId && rows.some((item) => item.id === editId)) {
+      start(rows.find((item) => item.id === editId))
+      setSearchParams({}, { replace: true })
+    }
+  }, [loading, rows, searchParams, setSearchParams])
 
   function start(equipment?: Equipment) {
     setEditing(equipment ?? null)
@@ -44,6 +56,8 @@ export function Equipos() {
       diskType: equipment.diskType, status: equipment.status, notes: equipment.notes,
       operatingSystem: equipment.operatingSystem, maintenanceDone: equipment.maintenanceDone,
       lastMaintenanceDate: equipment.lastMaintenanceDate,
+      purchaseDate: equipment.purchaseDate, supplier: equipment.supplier, purchasePrice: equipment.purchasePrice,
+      warrantyExpiryDate: equipment.warrantyExpiryDate,
     } : blank)
     setError('')
     setOpen(true)
@@ -56,7 +70,7 @@ export function Equipos() {
     finally { setSaving(false) }
   }
   async function remove(item: Equipment) {
-    if (!window.confirm(`¿Eliminar el equipo ${item.assetTag}? Los componentes vinculados quedarán sin asignar.`)) return
+    if (!window.confirm(`¿Eliminar el equipo ${item.assetTag}? Los componentes vinculados y el historial de mantenimiento quedarán sin asignar.`)) return
     try { await inventoryApi.deleteEquipment(item.id); await refresh() }
     catch (reason) { setError(messageOf(reason)) }
   }
@@ -86,7 +100,7 @@ export function Equipos() {
       ) : <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Equipo</th><th>Tipo</th><th>Número de serie</th><th>Dirección IP</th><th>Sistema operativo</th><th>Persona asignada</th><th>Procesador</th><th>Memoria</th><th>Tarjeta gráfica</th><th>Almacenamiento</th><th>Mantenimiento</th><th>Componentes</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr></thead>
         <tbody>{rows.map((item) => <tr key={item.id}>
-          <td><strong className="table-primary">{item.assetTag}</strong><span className="table-secondary">{item.areaName || 'Sin área'}</span></td>
+          <td><button className="dashboard-record-button" type="button" aria-haspopup="dialog" aria-label={`Ver información de ${item.assetTag}`} onClick={() => setSelectedEquipment(item)}><strong className="table-primary">{item.assetTag}</strong><span className="table-secondary">{item.areaName || 'Sin área'}</span></button></td>
           <td>{item.deviceType}{item.laptopBrand ? <span className="table-secondary">{item.deviceType === 'Escritorio' ? `Monitor: ${item.laptopBrand}` : item.laptopBrand}</span> : null}</td>
           <td>{item.deviceType === 'Escritorio' || item.deviceType === 'Monitor' ? item.serialNumber || '—' : '—'}</td>
           <td>{item.ipAddress || '—'}</td>
@@ -147,6 +161,10 @@ export function Equipos() {
             </>}
             <label className="form-field">Mantenimiento realizado <select value={form.maintenanceDone ? 'si' : 'no'} onChange={(e) => setForm({ ...form, maintenanceDone: e.target.value === 'si', lastMaintenanceDate: e.target.value === 'si' ? form.lastMaintenanceDate : null })}><option value="no">No / pendiente</option><option value="si">Sí</option></select></label>
             {form.maintenanceDone && <label className="form-field">Fecha del último mantenimiento <input type="date" value={form.lastMaintenanceDate ?? ''} onChange={(e) => setForm({ ...form, lastMaintenanceDate: e.target.value || null })} /></label>}
+            <label className="form-field">Fecha de compra <input type="date" value={form.purchaseDate ?? ''} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value || null })} /></label>
+            <label className="form-field">Proveedor <input value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} placeholder="Empresa o tienda" /></label>
+            <label className="form-field">Costo de compra <input type="number" min="0" step="0.01" value={form.purchasePrice ?? ''} onChange={(e) => setForm({ ...form, purchasePrice: e.target.value ? Number(e.target.value) : null })} placeholder="Ej. 12500" /></label>
+            <label className="form-field">Vencimiento de garantía <input type="date" value={form.warrantyExpiryDate ?? ''} onChange={(e) => setForm({ ...form, warrantyExpiryDate: e.target.value || null })} /></label>
             <label className="form-field">Estado <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as EquipmentInput['status'] })}><option>Operativo</option><option>Mantenimiento</option><option>Baja</option></select></label>
             <label className="form-field span-2">Notas <textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Detalles adicionales del equipo" /></label>
           </div>
@@ -155,6 +173,10 @@ export function Equipos() {
         </form>
       </section>
     </div>}
+    {selectedEquipment && <InventoryDetailDialog
+      detail={{ kind: 'equipment', record: selectedEquipment }}
+      onClose={() => setSelectedEquipment(null)}
+    />}
   </>
 }
 

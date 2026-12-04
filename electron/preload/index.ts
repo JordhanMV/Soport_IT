@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, EquipmentConflictResolution, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from '../../src/shared/types'
+import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, EquipmentConflictResolution, InventoryComponent, MaintenanceRecord, MaintenanceRecordInput, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from '../../src/shared/types'
 
 const inventoryApi = {
   dashboard: () => ipcRenderer.invoke('dashboard:summary') as Promise<DashboardSummary>,
@@ -9,6 +9,9 @@ const inventoryApi = {
   equipment: (search = '') => ipcRenderer.invoke('equipment:list', search) as Promise<Equipment[]>,
   saveEquipment: (input: EquipmentInput, id?: number) => ipcRenderer.invoke('equipment:save', input, id) as Promise<Equipment>,
   deleteEquipment: (id: number) => ipcRenderer.invoke('equipment:delete', id) as Promise<void>,
+  maintenanceRecords: (search = '') => ipcRenderer.invoke('maintenance:list', search) as Promise<MaintenanceRecord[]>,
+  saveMaintenanceRecord: (input: MaintenanceRecordInput, id?: number) => ipcRenderer.invoke('maintenance:save', input, id) as Promise<MaintenanceRecord>,
+  deleteMaintenanceRecord: (id: number) => ipcRenderer.invoke('maintenance:delete', id) as Promise<void>,
   components: (search = '') => ipcRenderer.invoke('components:list', search) as Promise<InventoryComponent[]>,
   saveComponent: (input: ComponentInput, id?: number) => ipcRenderer.invoke('components:save', input, id) as Promise<InventoryComponent>,
   deleteComponent: (id: number) => ipcRenderer.invoke('components:delete', id) as Promise<void>,

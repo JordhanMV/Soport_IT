@@ -25,6 +25,7 @@ where exists (
   union all select 1 from public.equipment where owner_id = users.id
   union all select 1 from public.components where owner_id = users.id
   union all select 1 from public.pending_notes where owner_id = users.id
+  union all select 1 from public.maintenance_records where owner_id = users.id
 )
 on conflict (owner_user_id) do nothing;
 
@@ -37,6 +38,7 @@ alter table public.people add column if not exists workspace_id uuid references 
 alter table public.equipment add column if not exists workspace_id uuid references public.workspaces(id);
 alter table public.components add column if not exists workspace_id uuid references public.workspaces(id);
 alter table public.pending_notes add column if not exists workspace_id uuid references public.workspaces(id);
+alter table public.maintenance_records add column if not exists workspace_id uuid references public.workspaces(id);
 
 update public.areas item set workspace_id = workspace.id
 from public.workspaces workspace where workspace.owner_user_id = item.owner_id and item.workspace_id is null;
@@ -48,6 +50,8 @@ update public.components item set workspace_id = workspace.id
 from public.workspaces workspace where workspace.owner_user_id = item.owner_id and item.workspace_id is null;
 update public.pending_notes item set workspace_id = workspace.id
 from public.workspaces workspace where workspace.owner_user_id = item.owner_id and item.workspace_id is null;
+update public.maintenance_records item set workspace_id = workspace.id
+from public.workspaces workspace where workspace.owner_user_id = item.owner_id and item.workspace_id is null;
 
 do $$
 begin
@@ -55,7 +59,8 @@ begin
     or exists (select 1 from public.people where workspace_id is null)
     or exists (select 1 from public.equipment where workspace_id is null)
     or exists (select 1 from public.components where workspace_id is null)
-    or exists (select 1 from public.pending_notes where workspace_id is null) then
+    or exists (select 1 from public.pending_notes where workspace_id is null)
+    or exists (select 1 from public.maintenance_records where workspace_id is null) then
     raise exception 'Could not assign every existing record to a workspace.';
   end if;
 end $$;
@@ -65,6 +70,7 @@ alter table public.people alter column workspace_id set not null;
 alter table public.equipment alter column workspace_id set not null;
 alter table public.components alter column workspace_id set not null;
 alter table public.pending_notes alter column workspace_id set not null;
+alter table public.maintenance_records alter column workspace_id set not null;
 
 do $$
 declare
@@ -121,12 +127,14 @@ alter table public.people enable row level security;
 alter table public.equipment enable row level security;
 alter table public.components enable row level security;
 alter table public.pending_notes enable row level security;
+alter table public.maintenance_records enable row level security;
 
 drop policy if exists areas_owner on public.areas;
 drop policy if exists people_owner on public.people;
 drop policy if exists equipment_owner on public.equipment;
 drop policy if exists components_owner on public.components;
 drop policy if exists pending_notes_owner on public.pending_notes;
+drop policy if exists maintenance_records_owner on public.maintenance_records;
 drop policy if exists workspaces_member_select on public.workspaces;
 drop policy if exists workspace_members_member_select on public.workspace_members;
 drop policy if exists areas_workspace_access on public.areas;
@@ -134,6 +142,7 @@ drop policy if exists people_workspace_access on public.people;
 drop policy if exists equipment_workspace_access on public.equipment;
 drop policy if exists components_workspace_access on public.components;
 drop policy if exists pending_notes_workspace_access on public.pending_notes;
+drop policy if exists maintenance_records_workspace_access on public.maintenance_records;
 
 create policy workspaces_member_select on public.workspaces
   for select to authenticated using (public.is_workspace_member(id));
@@ -154,13 +163,16 @@ create policy components_workspace_access on public.components
 create policy pending_notes_workspace_access on public.pending_notes
   for all to authenticated using (public.is_workspace_member(workspace_id))
   with check (public.is_workspace_member(workspace_id));
+create policy maintenance_records_workspace_access on public.maintenance_records
+  for all to authenticated using (public.is_workspace_member(workspace_id))
+  with check (public.is_workspace_member(workspace_id));
 
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.workspaces, public.workspace_members,
-  public.areas, public.people, public.equipment, public.components, public.pending_notes to authenticated;
+  public.areas, public.people, public.equipment, public.components, public.pending_notes, public.maintenance_records to authenticated;
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.workspaces, public.workspace_members,
-  public.areas, public.people, public.equipment, public.components, public.pending_notes to service_role;
+  public.areas, public.people, public.equipment, public.components, public.pending_notes, public.maintenance_records to service_role;
 grant execute on function public.is_workspace_member(uuid) to authenticated;
 
 create or replace function public.ensure_user_workspace()
@@ -253,6 +265,7 @@ begin
   update public.equipment set workspace_id = target_workspace where workspace_id = source_workspace;
   update public.components set workspace_id = target_workspace where workspace_id = source_workspace;
   update public.pending_notes set workspace_id = target_workspace where workspace_id = source_workspace;
+  update public.maintenance_records set workspace_id = target_workspace where workspace_id = source_workspace;
   update public.workspace_members set workspace_id = target_workspace where workspace_id = source_workspace;
   delete from public.workspaces where id = source_workspace;
 end;

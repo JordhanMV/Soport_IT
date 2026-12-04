@@ -1,6 +1,6 @@
 import { PropsWithChildren } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Desktop20Regular, People20Regular, Home20Regular, Memory16Regular, Building20Regular, Key20Regular, Note20Regular, WeatherMoon20Regular, WeatherSunny20Regular } from '@fluentui/react-icons'
+import { Desktop20Regular, People20Regular, Home20Regular, CalendarLtr20Regular, WrenchScrewdriver20Regular, Building20Regular, Key20Regular, Note20Regular, WeatherMoon20Regular, WeatherSunny20Regular } from '@fluentui/react-icons'
 import { Button } from '@fluentui/react-components'
 import { UpdateNotice } from './UpdateNotice'
 import { SupabaseSync } from './SupabaseSync'
@@ -10,7 +10,8 @@ const links = [
   { to: '/', label: 'Panel', Icon: Home20Regular, end: true },
   { to: '/personas', label: 'Personas', Icon: People20Regular },
   { to: '/equipos', label: 'Equipos', Icon: Desktop20Regular },
-  { to: '/componentes', label: 'Componentes', Icon: Memory16Regular },
+  { to: '/garantias', label: 'Compras y garantías', Icon: CalendarLtr20Regular },
+  { to: '/mantenimientos', label: 'Mantenimiento', Icon: WrenchScrewdriver20Regular },
   { to: '/areas', label: 'Áreas', Icon: Building20Regular },
   { to: '/contrasenas', label: 'Contraseñas', Icon: Key20Regular },
   { to: '/notas', label: 'Notas', Icon: Note20Regular },

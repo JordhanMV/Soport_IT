@@ -7,6 +7,7 @@ import { equipmentDeviceTypesMigration } from './006-equipment-device-types'
 import { syncMetadataMigration } from './007-sync-metadata'
 import { equipmentIpAddressMigration } from './008-equipment-ip-address'
 import { equipmentSerialNumberMigration } from './009-equipment-serial-number'
+import { purchaseAndMaintenanceHistoryMigration } from './010-purchase-and-maintenance-history'
 
 export interface Migration {
   id: string
@@ -18,7 +19,7 @@ interface MigrationDatabase {
   prepare<T>(sql: string): { all(...params: unknown[]): T[] }
 }
 
-const migrations: Migration[] = [initialSchemaMigration, equipmentSpecificationsMigration, equipmentMaintenanceMigration, passwordManagerMigration, pendingNotesMigration, equipmentDeviceTypesMigration, syncMetadataMigration, equipmentIpAddressMigration, equipmentSerialNumberMigration]
+const migrations: Migration[] = [initialSchemaMigration, equipmentSpecificationsMigration, equipmentMaintenanceMigration, passwordManagerMigration, pendingNotesMigration, equipmentDeviceTypesMigration, syncMetadataMigration, equipmentIpAddressMigration, equipmentSerialNumberMigration, purchaseAndMaintenanceHistoryMigration]
 
 export function runMigrations(database: MigrationDatabase): void {
   database.exec(`

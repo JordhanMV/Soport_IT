@@ -1,4 +1,4 @@
-import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, EquipmentConflictResolution, InventoryComponent, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from './types'
+import type { ComponentInput, DashboardSummary, Equipment, EquipmentInput, EquipmentConflictResolution, InventoryComponent, MaintenanceRecord, MaintenanceRecordInput, PasswordEntry, PasswordInput, Person, PersonInput, Area, PendingNote, PendingNoteInput, UpdateStatus, SyncStatus, SupabaseAccountsResult } from './types'
 
 declare global {
   interface Window {
@@ -10,6 +10,9 @@ declare global {
       equipment(search?: string): Promise<Equipment[]>
       saveEquipment(input: EquipmentInput, id?: number): Promise<Equipment>
       deleteEquipment(id: number): Promise<void>
+      maintenanceRecords(search?: string): Promise<MaintenanceRecord[]>
+      saveMaintenanceRecord(input: MaintenanceRecordInput, id?: number): Promise<MaintenanceRecord>
+      deleteMaintenanceRecord(id: number): Promise<void>
       components(search?: string): Promise<InventoryComponent[]>
       saveComponent(input: ComponentInput, id?: number): Promise<InventoryComponent>
       deleteComponent(id: number): Promise<void>

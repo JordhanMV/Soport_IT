@@ -1,22 +1,30 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase, supabaseConfigError } from './supabase'
+import { publishableKey, supabase, supabaseConfigError, supabaseUrl } from './supabase'
 import type { EquipmentRecord, EquipmentUpdateResult, PersonRecord, PortalData, Section } from './types'
+import { SupportReport } from './components/SupportReport'
+import { SupportInbox } from './components/SupportInbox'
 
 const sectionLabels: Record<Section, string> = {
   equipment: 'Equipos',
   people: 'Personas',
   areas: 'Áreas',
   pendingNotes: 'Pendientes',
+  purchases: 'Compras y garantías',
+  maintenance: 'Mantenimiento',
 }
 
-const emptyData: PortalData = { areas: [], people: [], equipment: [], pendingNotes: [] }
+const emptyData: PortalData = { areas: [], people: [], equipment: [], pendingNotes: [], maintenanceRecords: [] }
 
 type SelectedDetail =
   | { kind: 'equipment'; record: EquipmentRecord }
   | { kind: 'person'; record: PersonRecord }
 
 export function App() {
+  const routeParam = new URLSearchParams(window.location.search).get('route')
+  const normalizedPath = window.location.pathname.replace(/\/+$/, '')
+  const publicSupportPath = normalizedPath.endsWith('/reporte') || routeParam === 'reporte'
+  const supportInboxPath = normalizedPath.endsWith('/reportes') || routeParam === 'reportes'
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
@@ -80,7 +88,8 @@ export function App() {
         return
       }
       if (!result || !Array.isArray(result.areas) || !Array.isArray(result.people) ||
-        !Array.isArray(result.equipment) || !Array.isArray(result.pendingNotes)) {
+        !Array.isArray(result.equipment) || !Array.isArray(result.pendingNotes) ||
+        !Array.isArray(result.maintenanceRecords)) {
         setDataError('El servidor devolvió datos de inventario no válidos.')
         return
       }
@@ -220,6 +229,7 @@ export function App() {
     }
   }
 
+  if (publicSupportPath) return <SupportReport />
   if (supabaseConfigError) return <MessagePage title="Configuración pendiente" message={supabaseConfigError} />
   if (authLoading) return <div className="screen-state"><span className="loader" />Conectando…</div>
   if (!session) return <main className="login-page">
@@ -244,8 +254,22 @@ export function App() {
     </section>
   </main>
 
+  if (supportInboxPath) {
+    if (!supabase) return <MessagePage title="Configuración pendiente" message="No está disponible la conexión con Supabase." />
+    return <SupportInbox
+      supabase={supabase}
+      session={session}
+      publishableKey={publishableKey}
+      supabaseUrl={supabaseUrl}
+      onBack={() => {
+        window.location.assign(import.meta.env.BASE_URL)
+      }}
+    />
+  }
+
   const areaNames = new Map(data.areas.map((area) => [area.id, area.name]))
   const peopleById = new Map(data.people.map((person) => [person.id, person]))
+  const equipmentById = new Map(data.equipment.map((item) => [item.id, item]))
   const selectedEquipmentPerson = selectedDetail?.kind === 'equipment'
     ? peopleById.get(selectedDetail.record.person_id ?? '')
     : undefined
@@ -265,6 +289,7 @@ export function App() {
       </a>
       <div className="account-controls">
         <span className="user-email">{session.user.email}</span>
+        <a className="text-button" href={`${import.meta.env.BASE_URL}reportes`}>Reportes</a>
         <button className="text-button" type="button" onClick={() => void signOut()}>Cerrar sesión</button>
       </div>
     </header>
@@ -294,15 +319,12 @@ export function App() {
             type="button"
           >
             {sectionLabels[key]}
-            <span>{key === 'pendingNotes'
-              ? data.pendingNotes.length
-              : key === 'equipment' ? data.equipment.length
-                : key === 'people' ? data.people.length : data.areas.length}</span>
+            <span>{sectionCount(key, data)}</span>
           </button>)}
         </div>
 
         <div className="data-toolbar">
-          <div><h2>{sectionLabels[section]}</h2><p>{dataLoading ? 'Cargando datos…' : `${visibleCount(section, data, normalizedSearch, areaNames, peopleById)} registros`}</p></div>
+          <div><h2>{sectionLabels[section]}</h2><p>{dataLoading ? 'Cargando datos…' : `${visibleCount(section, data, normalizedSearch, areaNames, peopleById, equipmentById)} registros`}</p></div>
           <input aria-label={`Buscar ${sectionLabels[section].toLocaleLowerCase()}`} placeholder="Buscar…" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
 
@@ -346,7 +368,33 @@ export function App() {
             })}</tbody></table>}
           {section === 'pendingNotes' && <table><thead><tr><th>Pendiente</th><th>Detalle</th><th>Estado</th></tr></thead>
             <tbody>{data.pendingNotes.filter((item) => matches([item.title, item.content, item.completed ? 'completado' : 'pendiente'], normalizedSearch)).map((item) => <tr key={item.id}><td className="emphasis">{item.title}</td><td className="note-content">{item.content || '—'}</td><td><StatusPill value={item.completed ? 'Completado' : 'Pendiente'} /></td></tr>)}</tbody></table>}
-          {visibleCount(section, data, normalizedSearch, areaNames, peopleById) === 0 && <div className="empty-state">No hay registros para mostrar.</div>}
+          {section === 'purchases' && <table><thead><tr><th>Equipo</th><th>Tipo</th><th>Fecha de compra</th><th>Proveedor</th><th>Costo</th><th>Vencimiento de garantía</th><th>Estado de garantía</th></tr></thead>
+            <tbody>{data.equipment.filter((item) => matches([
+              item.asset_tag, item.device_type, item.supplier, item.purchase_date, item.warranty_expiry_date,
+              peopleById.get(item.person_id ?? '')?.name,
+            ], normalizedSearch)).map((item) => {
+              const warranty = warrantyStatus(item.warranty_expiry_date)
+              return <tr key={item.id}>
+                <td className="emphasis">{item.asset_tag}</td><td>{item.device_type}</td>
+                <td>{formatDateOrDash(item.purchase_date)}</td><td>{item.supplier || '—'}</td>
+                <td>{item.purchase_price === null ? '—' : formatCurrency(item.purchase_price)}</td>
+                <td>{formatDateOrDash(item.warranty_expiry_date)}</td>
+                <td><span className={`status-pill ${warranty.className}`}>{warranty.label}</span></td>
+              </tr>
+            })}</tbody></table>}
+          {section === 'maintenance' && <table><thead><tr><th>Fecha</th><th>Equipo</th><th>Tipo</th><th>Trabajo realizado</th><th>Técnico</th><th>Costo</th><th>Próximo mantenimiento</th></tr></thead>
+            <tbody>{data.maintenanceRecords.filter((item) => matches([
+              equipmentById.get(item.equipment_id ?? '')?.asset_tag, item.maintenance_type, item.technician,
+              item.description, item.maintenance_date, item.next_maintenance_date,
+            ], normalizedSearch)).map((item) => <tr key={item.id}>
+              <td>{formatDate(item.maintenance_date)}</td>
+              <td className="emphasis">{equipmentById.get(item.equipment_id ?? '')?.asset_tag || 'Equipo eliminado'}</td>
+              <td><StatusPill value={item.maintenance_type} /></td>
+              <td className="note-content">{item.description}</td><td>{item.technician || '—'}</td>
+              <td>{item.cost === null ? '—' : formatCurrency(item.cost)}</td>
+              <td>{formatDateOrDash(item.next_maintenance_date)}</td>
+            </tr>)}</tbody></table>}
+          {visibleCount(section, data, normalizedSearch, areaNames, peopleById, equipmentById) === 0 && <div className="empty-state">No hay registros para mostrar.</div>}
         </div>}
       </section>
       <footer>La dirección IP y el mantenimiento se pueden actualizar aquí o desde la aplicación de inventario.</footer>
@@ -376,6 +424,10 @@ export function App() {
             ['Sistema operativo', selectedDetail.record.operating_system],
             ['Persona asignada', selectedEquipmentPerson?.name],
             ['Área', selectedEquipmentArea],
+            ['Fecha de compra', selectedDetail.record.purchase_date ? formatDate(selectedDetail.record.purchase_date) : null],
+            ['Proveedor', selectedDetail.record.supplier],
+            ['Costo de compra', selectedDetail.record.purchase_price === null ? null : formatCurrency(selectedDetail.record.purchase_price)],
+            ['Vencimiento de garantía', selectedDetail.record.warranty_expiry_date ? formatDate(selectedDetail.record.warranty_expiry_date) : null],
             ['Mantenimiento', selectedDetail.record.maintenance_done
               ? `Realizado${selectedDetail.record.last_maintenance_date ? ` — ${formatDate(selectedDetail.record.last_maintenance_date)}` : ''}`
               : 'Pendiente'],
@@ -413,11 +465,35 @@ export function App() {
   </div>
 }
 
-function visibleCount(section: Section, data: PortalData, search: string, areas: Map<string, string>, people: Map<string, PortalData['people'][number]>): number {
+function visibleCount(section: Section, data: PortalData, search: string, areas: Map<string, string>, people: Map<string, PortalData['people'][number]>, equipment: Map<string, PortalData['equipment'][number]>): number {
   if (section === 'equipment') return data.equipment.filter((item) => matches([item.asset_tag, item.ip_address, item.device_type, item.laptop_brand, item.serial_number, item.status, item.maintenance_done ? 'realizado' : 'pendiente', people.get(item.person_id ?? '')?.name], search)).length
   if (section === 'people') return data.people.filter((item) => matches([item.name, item.email, item.status, item.area_id ? areas.get(item.area_id) : ''], search)).length
   if (section === 'areas') return data.areas.filter((item) => matches([item.name], search)).length
-  return data.pendingNotes.filter((item) => matches([item.title, item.content, item.completed ? 'completado' : 'pendiente'], search)).length
+  if (section === 'pendingNotes') return data.pendingNotes.filter((item) => matches([item.title, item.content, item.completed ? 'completado' : 'pendiente'], search)).length
+  if (section === 'purchases') return data.equipment.filter((item) => matches([
+    item.asset_tag, item.device_type, item.supplier, item.purchase_date, item.warranty_expiry_date,
+    people.get(item.person_id ?? '')?.name,
+  ], search)).length
+  return data.maintenanceRecords.filter((item) => matches([
+    equipment.get(item.equipment_id ?? '')?.asset_tag, item.maintenance_type, item.technician,
+    item.description, item.maintenance_date, item.next_maintenance_date,
+  ], search)).length
+}
+
+function sectionCount(section: Section, data: PortalData): number {
+  if (section === 'equipment' || section === 'purchases') return data.equipment.length
+  if (section === 'people') return data.people.length
+  if (section === 'areas') return data.areas.length
+  if (section === 'pendingNotes') return data.pendingNotes.length
+  return data.maintenanceRecords.length
+}
+
+function warrantyStatus(expiryDate: string | null): { label: string; className: string } {
+  if (!expiryDate) return { label: 'Sin fecha', className: 'muted' }
+  const daysLeft = Math.ceil((Date.parse(`${expiryDate}T00:00:00Z`) - Date.parse(`${localDateString()}T00:00:00Z`)) / 86400000)
+  if (daysLeft < 0) return { label: 'Vencida', className: 'expired' }
+  if (daysLeft <= 30) return { label: 'Por vencer', className: 'pending' }
+  return { label: 'Vigente', className: 'good' }
 }
 
 function matches(values: Array<string | undefined | null>, search: string): boolean {
@@ -458,4 +534,12 @@ function localDateString(): string {
 function formatDate(value: string): string {
   const date = new Date(`${value}T00:00:00`)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('es-MX')
+}
+
+function formatDateOrDash(value: string | null): string {
+  return value ? formatDate(value) : '—'
+}
+
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value)
 }

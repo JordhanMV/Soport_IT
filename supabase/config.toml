@@ -6,3 +6,6 @@ verify_jwt = true
 
 [functions.inventory-maintenance-update]
 verify_jwt = true
+
+[functions.support-reports]
+verify_jwt = false

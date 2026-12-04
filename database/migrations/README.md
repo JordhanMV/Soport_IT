@@ -13,3 +13,5 @@ Las migraciones ordenadas se declaran como módulos TypeScript `NNN-descripcion.
 `007-sync-metadata.ts` agrega identificadores UUID locales, marcas de actualización y una cola offline para la sincronización con Supabase.
 
 `009-equipment-serial-number.ts` agrega el número de serie de los monitores sin cambiar los equipos existentes.
+
+`010-purchase-and-maintenance-history.ts` agrega datos de compra y garantía a los equipos y crea el historial de mantenimientos, conservando el inventario existente.

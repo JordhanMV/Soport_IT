@@ -1,4 +1,4 @@
-import type { ComponentInput, EquipmentConflictResolution, EquipmentInput, PasswordInput, PendingNoteInput, PersonInput } from '../shared/types'
+import type { ComponentInput, EquipmentConflictResolution, EquipmentInput, MaintenanceRecordInput, PasswordInput, PendingNoteInput, PersonInput } from '../shared/types'
 
 // Renderer seam: replace this adapter to target a future shared service without changing views.
 export const inventoryApi = {
@@ -9,6 +9,9 @@ export const inventoryApi = {
   equipment: (search?: string) => window.inventory.equipment(search),
   saveEquipment: (input: EquipmentInput, id?: number) => window.inventory.saveEquipment(input, id),
   deleteEquipment: (id: number) => window.inventory.deleteEquipment(id),
+  maintenanceRecords: (search?: string) => window.inventory.maintenanceRecords(search),
+  saveMaintenanceRecord: (input: MaintenanceRecordInput, id?: number) => window.inventory.saveMaintenanceRecord(input, id),
+  deleteMaintenanceRecord: (id: number) => window.inventory.deleteMaintenanceRecord(id),
   components: (search?: string) => window.inventory.components(search),
   saveComponent: (input: ComponentInput, id?: number) => window.inventory.saveComponent(input, id),
   deleteComponent: (id: number) => window.inventory.deleteComponent(id),

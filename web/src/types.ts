@@ -18,6 +18,10 @@ export interface EquipmentRecord {
   device_type: string
   laptop_brand: string
   serial_number: string
+  purchase_date: string | null
+  supplier: string
+  purchase_price: number | null
+  warranty_expiry_date: string | null
   ip_address: string
   processor: string
   memory_gb: number | null
@@ -41,11 +45,36 @@ export interface PendingNoteRecord {
   completed: boolean
 }
 
+export interface MaintenanceRecord {
+  id: string
+  equipment_id: string | null
+  maintenance_date: string
+  maintenance_type: 'Preventivo' | 'Correctivo'
+  technician: string
+  description: string
+  cost: number | null
+  next_maintenance_date: string | null
+}
+
 export interface PortalData {
   areas: AreaRecord[]
   people: PersonRecord[]
   equipment: EquipmentRecord[]
   pendingNotes: PendingNoteRecord[]
+  maintenanceRecords: MaintenanceRecord[]
 }
 
-export type Section = 'equipment' | 'people' | 'areas' | 'pendingNotes'
+export type Section = 'equipment' | 'people' | 'areas' | 'pendingNotes' | 'purchases' | 'maintenance'
+
+export interface SupportReportRecord {
+  id: string
+  folio: string
+  area: string
+  requester_name: string
+  equipment_asset: string
+  urgency: 'Alta' | 'Media' | 'Baja'
+  description: string
+  status: 'Pendiente' | 'En revision' | 'Resuelto'
+  created_at: string
+  updated_at: string
+}
