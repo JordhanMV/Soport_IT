@@ -13,6 +13,32 @@ afterEach(() => {
 })
 
 describe('Inventory IPC handlers against the local SQLite repository', () => {
+  it('requests automatic sync after successful shared-data changes only', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inventory-ipc-sync-test-'))
+    temporaryFolders.push(folder)
+    const repository = await SqliteInventoryRepository.open(join(folder, 'inventory.sqlite'))
+    const handlers = new Map<string, Handler>()
+    let syncRequests = 0
+    registerInventoryHandlers({
+      handle: (channel, listener) => { handlers.set(channel, listener) },
+    }, repository, undefined, () => { syncRequests += 1 })
+    const invoke = async (channel: string, ...args: unknown[]) => {
+      const handler = handlers.get(channel)
+      if (!handler) throw new Error(`IPC no registrado: ${channel}`)
+      return handler({}, ...args)
+    }
+
+    await invoke('areas:list')
+    expect(syncRequests).toBe(0)
+    const area = await invoke('areas:save', 'Operaciones') as { id: number }
+    expect(syncRequests).toBe(1)
+    await expect(invoke('areas:save', '  ')).rejects.toThrow()
+    expect(syncRequests).toBe(1)
+    await invoke('areas:delete', area.id)
+    expect(syncRequests).toBe(2)
+    repository.close()
+  })
+
   it('registers and exercises every channel with persisted CRUD, search, validation, and foreign-key behavior', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'inventory-ipc-test-'))
     temporaryFolders.push(folder)

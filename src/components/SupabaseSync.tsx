@@ -19,7 +19,9 @@ export function SupabaseSync() {
   const [replacementAssetTag, setReplacementAssetTag] = useState('')
 
   useEffect(() => {
+    const unsubscribe = inventoryApi.onSupabaseStatus(setStatus)
     inventoryApi.supabaseStatus().then(setStatus).catch(() => undefined)
+    return unsubscribe
   }, [])
 
   async function signIn(event: FormEvent) {
@@ -99,9 +101,10 @@ export function SupabaseSync() {
       <section className={`record-modal record-modal--small${status.state === 'conflict' ? ' record-modal--sync-conflict' : ''}`} role="dialog" aria-modal="true" aria-labelledby="sync-title">
         <h2 id="sync-title">Sincronización con Supabase</h2>
         <p className="modal-subtitle">Los datos locales siguen disponibles sin conexión.</p>
-        {status.state === 'signed-in' || status.state === 'synced' || status.state === 'conflict' || (status.state === 'error' && Boolean(status.email)) ? <>
+        {status.state === 'signed-in' || status.state === 'synced' || status.state === 'syncing' || status.state === 'conflict' || (status.state === 'error' && Boolean(status.email)) ? <>
           <p className="sync-account">Cuenta: <strong>{status.email || 'Usuario conectado'}</strong></p>
           <p className="sync-account">Acceso: {status.role === 'admin' ? 'Administrador' : 'Miembro del equipo'}</p>
+          <p className="sync-account">La sincronización es automática al guardar cambios y cada minuto.</p>
           {status.synchronizedAt && <p className="sync-account">Última sincronización: {new Date(status.synchronizedAt).toLocaleString()}</p>}
           {status.message && <p className={status.state === 'error' || status.state === 'conflict' ? 'modal-error' : 'sync-account'} role={status.state === 'error' || status.state === 'conflict' ? 'alert' : 'status'}>{status.message}</p>}
           {status.state === 'conflict' && status.conflict && <section className="sync-conflict" aria-label="Resolver equipo repetido">
@@ -152,9 +155,9 @@ export function SupabaseSync() {
             </section>}
           </>}
           <div className="form-actions">
-            <Button type="button" appearance="secondary" disabled={busy} onClick={() => void signOut()}>Cerrar sesión</Button>
-            <Button type="button" appearance="primary" disabled={busy || status.state === 'conflict'} onClick={() => void sync()}>
-              {busy ? 'Sincronizando…' : 'Sincronizar ahora'}
+            <Button type="button" appearance="secondary" disabled={busy || status.state === 'syncing'} onClick={() => void signOut()}>Cerrar sesión</Button>
+            <Button type="button" appearance="primary" disabled={busy || status.state === 'syncing' || status.state === 'conflict'} onClick={() => void sync()}>
+              {busy || status.state === 'syncing' ? 'Sincronizando…' : 'Sincronizar ahora'}
             </Button>
           </div>
         </> : <form onSubmit={signIn}>

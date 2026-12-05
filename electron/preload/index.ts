@@ -35,6 +35,11 @@ const inventoryApi = {
     return () => ipcRenderer.removeListener('updates:status', listener)
   },
   supabaseStatus: () => ipcRenderer.invoke('supabase:status') as Promise<SyncStatus>,
+  onSupabaseStatus: (callback: (status: SyncStatus) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: SyncStatus) => callback(status)
+    ipcRenderer.on('supabase:status', listener)
+    return () => ipcRenderer.removeListener('supabase:status', listener)
+  },
   supabaseSignIn: (email: string, password: string) => ipcRenderer.invoke('supabase:sign-in', email, password) as Promise<SyncStatus>,
   supabaseSignUp: (email: string, password: string) => ipcRenderer.invoke('supabase:sign-up', email, password) as Promise<SyncStatus>,
   supabaseInviteMember: (email: string) => ipcRenderer.invoke('supabase:invite-member', email) as Promise<SyncStatus>,

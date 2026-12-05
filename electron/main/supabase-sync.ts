@@ -1,4 +1,4 @@
-import { app, ipcMain, safeStorage } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -12,11 +12,17 @@ import { isEquipmentAssetTagConflict, isRlsSyncIdConflict } from './supabase-syn
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://khgqpszngxllwizwzncv.supabase.co'
 const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_r2vL2edYpRsaHC0BrBEaBg_LiPOSbcm'
+const LOCAL_SYNC_DEBOUNCE_MS = 1_000
+const PERIODIC_SYNC_INTERVAL_MS = 60_000
 
-export function registerSupabaseHandlers(repository: SqliteInventoryRepository): void {
+export function registerSupabaseHandlers(repository: SqliteInventoryRepository): () => void {
   let status: SyncStatus = { state: 'idle' }
   let client: SupabaseClient | null = null
   let pendingEquipmentConflict: PendingEquipmentConflict | null = null
+  let syncInProgress: Promise<SyncStatus> | null = null
+  let syncRequested = false
+  let automaticSyncBlocked = false
+  let scheduledSync: ReturnType<typeof setTimeout> | null = null
 
   if (supabaseUrl && publishableKey) {
     client = createClient(supabaseUrl, publishableKey, {
@@ -28,6 +34,9 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
 
   function publish(next: SyncStatus): SyncStatus {
     status = next
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('supabase:status', status)
+    }
     return status
   }
 
@@ -37,12 +46,75 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     return publish(nextStatus)
   }
 
+  function scheduleAutomaticSync(delay = LOCAL_SYNC_DEBOUNCE_MS): void {
+    if (automaticSyncBlocked || !restoreSession()) return
+    if (scheduledSync) clearTimeout(scheduledSync)
+    scheduledSync = setTimeout(() => {
+      scheduledSync = null
+      if (!automaticSyncBlocked) void syncNow()
+    }, delay)
+    scheduledSync.unref()
+  }
+
+  async function syncNow(): Promise<SyncStatus> {
+    if (syncInProgress) {
+      syncRequested = true
+      return syncInProgress
+    }
+    if (!client) return publish({ state: 'error', message: 'Falta configurar la conexión con Supabase.' })
+    const session = restoreSession()
+    if (!session) return publish({ state: 'signed-out', message: 'Inicia sesión para sincronizar.' })
+
+    const activeClient = client
+    const currentSync = (async (): Promise<SyncStatus> => {
+      publish({ state: 'syncing', email: status.email, role: status.role })
+      try {
+        const { data: restoredSession, error: sessionError } = await activeClient.auth.setSession(session)
+        if (sessionError) return publish({ state: 'error', email: status.email, role: status.role, message: sessionError.message })
+        persistRefreshedSession(restoredSession.session, session)
+        const result = await synchronize(activeClient, repository)
+        if (result.state === 'error' || result.state === 'conflict') {
+          const { data } = await activeClient.auth.getUser()
+          result.email = data.user?.email ?? undefined
+        }
+        automaticSyncBlocked = result.state === 'conflict'
+        if (automaticSyncBlocked && scheduledSync) {
+          clearTimeout(scheduledSync)
+          scheduledSync = null
+        }
+        return publishSyncResult(result)
+      } catch (error) {
+        return publish({ state: 'error', email: status.email, role: status.role, message: describeError(error) })
+      }
+    })()
+    syncInProgress = currentSync
+    try {
+      return await currentSync
+    } finally {
+      if (syncInProgress === currentSync) syncInProgress = null
+      if (syncRequested) {
+        syncRequested = false
+        scheduleAutomaticSync()
+      }
+    }
+  }
+
+  const periodicSync = setInterval(() => {
+    if (!automaticSyncBlocked && restoreSession()) void syncNow()
+  }, PERIODIC_SYNC_INTERVAL_MS)
+  periodicSync.unref()
+  app.on('before-quit', () => {
+    clearInterval(periodicSync)
+    if (scheduledSync) clearTimeout(scheduledSync)
+  })
+
   async function callInviteFunction(requestBody: Record<string, string>) {
     if (!client) throw new Error('Falta configurar la conexión con Supabase.')
     const session = restoreSession()
     if (!session) throw new Error('Inicia sesión para administrar las cuentas.')
-    const { error: sessionError } = await client.auth.setSession(session)
+    const { data: restoredSession, error: sessionError } = await client.auth.setSession(session)
     if (sessionError) throw sessionError
+    persistRefreshedSession(restoredSession.session, session)
     const { data: userData, error: userError } = await client.auth.getUser()
     if (userError || !userData.user) throw userError ?? new Error('La sesión ya no es válida.')
     const { error: workspaceError } = await client.rpc('ensure_user_workspace')
@@ -83,7 +155,10 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     if (!result.data.session) return publish({ state: 'error', message: 'No se pudo iniciar la sesión.' })
     persistSession(result.data.session.access_token, result.data.session.refresh_token)
     const role = await resolveWorkspaceRole(client)
-    return publish({ state: 'signed-in', email: result.data.user?.email ?? email, role })
+    automaticSyncBlocked = false
+    const next = publish({ state: 'signed-in', email: result.data.user?.email ?? email, role })
+    scheduleAutomaticSync(0)
+    return next
   })
 
   ipcMain.handle('supabase:sign-up', async (_event, email: string, password: string) => {
@@ -96,12 +171,19 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     })
     persistSession(result.data.session.access_token, result.data.session.refresh_token)
     const role = await resolveWorkspaceRole(client)
-    return publish({ state: 'signed-in', email: result.data.user?.email ?? email, role })
+    automaticSyncBlocked = false
+    const next = publish({ state: 'signed-in', email: result.data.user?.email ?? email, role })
+    scheduleAutomaticSync(0)
+    return next
   })
 
   ipcMain.handle('supabase:sign-out', async () => {
     if (client) await client.auth.signOut()
     if (existsSync(sessionPath)) unlinkSync(sessionPath)
+    if (scheduledSync) clearTimeout(scheduledSync)
+    scheduledSync = null
+    automaticSyncBlocked = false
+    syncRequested = false
     pendingEquipmentConflict = null
     return publish({ state: 'signed-out' })
   })
@@ -130,17 +212,8 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
   })
 
   ipcMain.handle('supabase:sync', async () => {
-    if (!client) return publish({ state: 'error', message: 'Falta configurar la conexión con Supabase.' })
-    const session = restoreSession()
-    if (!session) return publish({ state: 'signed-out', message: 'Inicia sesión para sincronizar.' })
-    const { error: sessionError } = await client.auth.setSession(session)
-    if (sessionError) return publish({ state: 'error', message: sessionError.message })
-    const result = await synchronize(client, repository)
-    if (result.state === 'error' || result.state === 'conflict') {
-      const { data } = await client.auth.getUser()
-      result.email = data.user?.email ?? undefined
-    }
-    return publishSyncResult(result)
+    automaticSyncBlocked = false
+    return syncNow()
   })
 
   ipcMain.handle('supabase:resolve-equipment-conflict', async (_event, resolution: EquipmentConflictResolution) => {
@@ -153,6 +226,7 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
       return publish({ ...status, message: 'La decisión para resolver el conflicto no es válida.' })
     }
     if (resolution.action === 'cancel') {
+      automaticSyncBlocked = true
       pendingEquipmentConflict = null
       return publish({
         state: 'signed-in',
@@ -172,16 +246,8 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
       }
 
       pendingEquipmentConflict = null
-      const session = restoreSession()
-      if (!session) return publish({ state: 'signed-out', message: 'Inicia sesión para sincronizar.' })
-      const { error: sessionError } = await client.auth.setSession(session)
-      if (sessionError) throw sessionError
-      const result = await synchronize(client, repository)
-      if (result.state === 'error' || result.state === 'conflict') {
-        const { data } = await client.auth.getUser()
-        result.email = data.user?.email ?? undefined
-      }
-      return publishSyncResult(result)
+      automaticSyncBlocked = false
+      return syncNow()
     } catch (error) {
       return publish({ ...status, message: describeError(error) })
     }
@@ -192,19 +258,21 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
   async function restoreOnStart(): Promise<void> {
     const session = restoreSession()
     if (!client || !session) {
-      status = { state: 'signed-out' }
+      publish({ state: 'signed-out' })
       return
     }
     const { data, error } = await client.auth.setSession(session)
     if (error) {
-      status = { state: 'signed-out', message: error.message }
+      publish({ state: 'signed-out', message: error.message })
       return
     }
     try {
+      persistRefreshedSession(data.session, session)
       const role = await resolveWorkspaceRole(client)
-      status = { state: 'signed-in', email: data.user?.email ?? undefined, role }
+      publish({ state: 'signed-in', email: data.user?.email ?? undefined, role })
+      scheduleAutomaticSync(0)
     } catch (reason) {
-      status = { state: 'error', email: data.user?.email ?? undefined, message: describeError(reason) }
+      publish({ state: 'error', email: data.user?.email ?? undefined, message: describeError(reason) })
     }
   }
 
@@ -212,6 +280,14 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
     if (!safeStorage.isEncryptionAvailable()) throw new Error('El cifrado seguro no está disponible.')
     const encrypted = safeStorage.encryptString(JSON.stringify({ accessToken, refreshToken }))
     writeFileSync(sessionPath, encrypted)
+  }
+
+  function persistRefreshedSession(
+    session: { access_token: string; refresh_token: string } | null,
+    previous: { access_token: string; refresh_token: string },
+  ): void {
+    if (!session || (session.access_token === previous.access_token && session.refresh_token === previous.refresh_token)) return
+    persistSession(session.access_token, session.refresh_token)
   }
 
   function restoreSession(): { access_token: string; refresh_token: string } | null {
@@ -226,6 +302,8 @@ export function registerSupabaseHandlers(repository: SqliteInventoryRepository):
       return null
     }
   }
+
+  return () => scheduleAutomaticSync()
 }
 
 async function synchronize(client: SupabaseClient, repository: SqliteInventoryRepository): Promise<SyncResult> {

@@ -1,4 +1,4 @@
-import type { ComponentInput, EquipmentConflictResolution, EquipmentInput, MaintenanceRecordInput, PasswordInput, PendingNoteInput, PersonInput } from '../shared/types'
+import type { ComponentInput, EquipmentConflictResolution, EquipmentInput, MaintenanceRecordInput, PasswordInput, PendingNoteInput, PersonInput, SyncStatus } from '../shared/types'
 
 // Renderer seam: replace this adapter to target a future shared service without changing views.
 export const inventoryApi = {
@@ -26,6 +26,7 @@ export const inventoryApi = {
   deletePendingNote: (id: number) => window.inventory.deletePendingNote(id),
   exportInventoryPdf: () => window.inventory.exportInventoryPdf(),
   supabaseStatus: () => window.inventory.supabaseStatus(),
+  onSupabaseStatus: (callback: (status: SyncStatus) => void) => window.inventory.onSupabaseStatus(callback),
   supabaseSignIn: (email: string, password: string) => window.inventory.supabaseSignIn(email, password),
   supabaseSignUp: (email: string, password: string) => window.inventory.supabaseSignUp(email, password),
   supabaseInviteMember: (email: string) => window.inventory.supabaseInviteMember(email),

@@ -37,7 +37,8 @@ app.whenReady().then(async () => {
   const databaseDirectory = join(app.getPath('userData'), 'database')
   mkdirSync(databaseDirectory, { recursive: true })
   repository = await SqliteInventoryRepository.open(join(databaseDirectory, 'inventario.sqlite'))
-  registerInventoryHandlers(ipcMain, repository, safeStorage)
+  const notifySyncableDataChanged = registerSupabaseHandlers(repository)
+  registerInventoryHandlers(ipcMain, repository, safeStorage, notifySyncableDataChanged)
   ipcMain.handle('inventory:export-pdf', async (event) => {
     const saveOptions = {
       title: 'Guardar inventario en PDF',
@@ -65,7 +66,6 @@ app.whenReady().then(async () => {
     }
   })
   registerUpdateHandlers()
-  registerSupabaseHandlers(repository)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

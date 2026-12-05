@@ -32,6 +32,7 @@ declare global {
       installUpdate(): Promise<void>
       onUpdateStatus(callback: (status: UpdateStatus) => void): () => void
       supabaseStatus(): Promise<SyncStatus>
+      onSupabaseStatus(callback: (status: SyncStatus) => void): () => void
       supabaseSignIn(email: string, password: string): Promise<SyncStatus>
       supabaseSignUp(email: string, password: string): Promise<SyncStatus>
       supabaseInviteMember(email: string): Promise<SyncStatus>
