@@ -67,7 +67,24 @@ export function Equipos() {
   async function submit(event: FormEvent) {
     event.preventDefault()
     setSaving(true)
-    try { await inventoryApi.saveEquipment(form, editing?.id); setOpen(false); await refresh() }
+    try {
+      const shouldAddMaintenanceRecord = form.maintenanceDone
+        && (!editing?.maintenanceDone || form.lastMaintenanceDate !== editing.lastMaintenanceDate)
+      const savedEquipment = await inventoryApi.saveEquipment(form, editing?.id)
+      if (shouldAddMaintenanceRecord && form.lastMaintenanceDate) {
+        await inventoryApi.saveMaintenanceRecord({
+          equipmentId: savedEquipment.id,
+          maintenanceDate: form.lastMaintenanceDate,
+          maintenanceType: 'Preventivo',
+          technician: '',
+          description: 'Mantenimiento registrado desde la ficha del equipo.',
+          cost: null,
+          nextMaintenanceDate: null,
+        })
+      }
+      setOpen(false)
+      await refresh()
+    }
     catch (reason) { setError(messageOf(reason)) }
     finally { setSaving(false) }
   }
@@ -161,8 +178,11 @@ export function Equipos() {
               <label className="form-field">Tipo de disco <select value={form.diskType ?? ''} onChange={(e) => setForm({ ...form, diskType: e.target.value ? e.target.value as NonNullable<EquipmentInput['diskType']> : null })}><option value="">Sin especificar</option><option value="SSD">SSD</option><option value="HDD">HDD</option></select></label>
               <label className="form-field">Sistema operativo <select value={form.operatingSystem ?? ''} onChange={(e) => setForm({ ...form, operatingSystem: e.target.value ? e.target.value as NonNullable<EquipmentInput['operatingSystem']> : null })}><option value="">Sin especificar</option><option value="Windows 10">Windows 10</option><option value="Windows 11">Windows 11</option></select></label>
             </>}
-            <label className="form-field">Mantenimiento realizado <select value={form.maintenanceDone ? 'si' : 'no'} onChange={(e) => setForm({ ...form, maintenanceDone: e.target.value === 'si', lastMaintenanceDate: e.target.value === 'si' ? form.lastMaintenanceDate : null })}><option value="no">No / pendiente</option><option value="si">Sí</option></select></label>
-            {form.maintenanceDone && <label className="form-field">Fecha del último mantenimiento <input type="date" value={form.lastMaintenanceDate ?? ''} onChange={(e) => setForm({ ...form, lastMaintenanceDate: e.target.value || null })} /></label>}
+            <label className="form-field">Mantenimiento realizado <select value={form.maintenanceDone ? 'si' : 'no'} onChange={(e) => {
+              const maintenanceDone = e.target.value === 'si'
+              setForm({ ...form, maintenanceDone, lastMaintenanceDate: maintenanceDone ? form.lastMaintenanceDate ?? localDateInputValue() : null })
+            }}><option value="no">No / pendiente</option><option value="si">Sí</option></select></label>
+            {form.maintenanceDone && <label className="form-field">Fecha del último mantenimiento <input required type="date" value={form.lastMaintenanceDate ?? ''} onChange={(e) => setForm({ ...form, lastMaintenanceDate: e.target.value || null })} /></label>}
             <label className="form-field">Fecha de compra <input type="date" value={form.purchaseDate ?? ''} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value || null })} /></label>
             <label className="form-field">Proveedor <input value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} placeholder="Empresa o tienda" /></label>
             <label className="form-field">Costo de compra <input type="number" min="0" step="0.01" value={form.purchasePrice ?? ''} onChange={(e) => setForm({ ...form, purchasePrice: e.target.value ? Number(e.target.value) : null })} placeholder="Ej. 12500" /></label>
@@ -187,4 +207,11 @@ function messageOf(error: unknown) { return error instanceof Error ? error.messa
 function formatDate(value: string): string {
   const date = new Date(`${value}T00:00:00`)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('es-MX')
+}
+
+function localDateInputValue(): string {
+  const date = new Date()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
 }
