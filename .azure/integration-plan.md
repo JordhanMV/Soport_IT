@@ -1,41 +1,64 @@
-# Integration hand-off
+# Integration Plan
 
-## Backend / Electron
-- Project root: workspace root.
-- Run: `npm run dev` (Electron desktop app; no HTTP backend or fixed port).
-- Build: `npm run build`; type check: `npm run typecheck`.
-- Health probe: invoke IPC `dashboard:summary`; no HTTP health endpoint.
-- IPC handlers: `electron/main/index.ts`; preload contract: `electron/preload/index.ts`.
-- Persistence boundary: `database/repository/sqlite-inventory-repository.ts`.
-
-## Frontend
-- Project folder: `src/`.
-- Run: `npm run dev` (Electron + Vite renderer); build: `npm run build`.
-- Live-data seam: `src/api/index.ts` → `window.inventory` preload bridge.
-- Mock client/data files: none; renderer calls the IPC bridge directly.
-- Shared types: `src/shared/types.ts`, renderer alias `@/shared/types`.
-
-## Complete route / IPC inventory
-- UI `/` → `dashboard:summary` → summary of active people, equipment, components and unassigned equipment.
-- UI `/personas` → `people:list(search)`, `people:save(input,id?)`, `people:delete(id)`.
-- UI `/equipos` → `equipment:list(search)`, `equipment:save(input,id?)`, `equipment:delete(id)`.
-- UI `/componentes` → `components:list(search)`, `components:save(input,id?)`, `components:delete(id)`.
-- UI `/areas` → `areas:list`, `areas:save(name,id?)`, `areas:delete(id)`.
-- IPC operations return typed records; validation / missing-record failures reject the invoke call. There are no HTTP methods, paths, or HTTP status codes.
+## Backend
+- Supabase Edge Function: `supabase/functions/support-reports/index.ts`
+- Deploy: `supabase functions deploy support-reports`
+- Server secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+- Never place `SUPABASE_SERVICE_ROLE_KEY` in web or Electron source.
+- Public POST is anonymous. GET/PATCH require a Supabase staff session plus `public.support_staff`.
 
 ## Database
-- Type: local SQLite file powered by sql.js/WASM.
-- File: Electron `app.getPath('userData')/database/inventario.sqlite` (Windows AppData).
-- Current schema initialization: repository on startup; formal migration target: `database/migrations/`.
-- Migration tool: none yet; create an ordered migration runner/files during integration and move the current schema into it.
-- Connection environment variables: none.
-- **Do not add seed data.** New database must start empty.
+- Migration: `supabase/migrations/20261202140000_support_reports.sql`
+- Mirror: `supabase/schema.sql`
+- Tables: `public.support_reports`, `public.support_staff`
+- Anonymous and ordinary authenticated table access is revoked; only `service_role` has server access.
+- Do not create seed reports or seed support users.
+- Add real staff IDs manually to `public.support_staff`.
 
-## Services
-- Essential: local SQLite persistence (no Azure service).
-- Enhancement: none.
+## Frontend
+- Public form: `web/src/components/SupportReport.tsx`
+- Public route: `/reporte`
+- Support inbox: `web/src/components/SupportInbox.tsx`
+- Support route: `/reportes`
+- Public form calls the Edge Function directly and never initializes Supabase or exposes database access.
+- Build: `npm run build:web`
+- Dev: `npm run dev:web`
+- Deploy: `.github/workflows/deploy-web.yml`
 
-## Integration checklist
-- Verify schema migration and CRUD/search/delete IPC flows for areas, people, equipment and components.
-- Confirm foreign-key behavior (deleting an area clears people.area; deleting a person unassigns its equipment; deleting equipment leaves its components unassigned).
-- Run `npm run typecheck`, `npm test`, `npm run build`; no seed data.
+## API inventory
+- `GET /reporte` — public form
+- `POST /functions/v1/support-reports` — public report submission
+- `GET /functions/v1/support-reports` — authenticated support report list
+- `PATCH /functions/v1/support-reports/:id/status` — authenticated support status update
+
+## Integration results
+
+- `2026-12-02`: Verified the migration files and added indexes for `created_at` and `status`.
+- Removed the invalid revoke of `public.support_reports_id_seq` because `support_reports.id` is a UUID and has no sequence.
+- Mirrored the support trigger and indexes in `supabase/schema.sql`.
+- The public report form now sends the public publishable key as `apikey` and bearer credentials; it never sends or initializes access with the service-role key.
+- No mock, seed, fixture, or demo support-report data was added or invoked.
+- Typecheck passed; 25 Vitest tests passed; web and Electron builds passed.
+- Frontend `/reporte` route returned `200` from the local Vite dev server.
+- Applied migration `20261202140000_support_reports.sql` to the linked production Supabase project `NovaTCG` after explicit user authorization.
+- Deployed `support-reports` Edge Function successfully; Supabase reports it as `ACTIVE` with gateway JWT verification disabled so anonymous report submissions reach the function.
+- Fixed support authentication to validate the bearer token from the request with `auth.getUser(accessToken)`; deployed Edge Function version 2.
+- Fixed support inbox loading to invoke `support-reports` with HTTP GET; the SDK defaults to POST when no method is specified.
+- The inbox now reports the server's HTTP status/message and does not display the empty state when loading fails.
+- Verified the migration dry-run reports no pending migrations.
+- Smoke tests against the deployed function: anonymous GET returns HTTP 401; invalid public POST returns HTTP 400 with field validation details. Neither request creates a report.
+- Read-only database check confirms both tables exist; current counts are 1 report and 1 authorized support staff account.
+- Local `/reporte` and `/reportes` routes return HTTP 200.
+- A valid production submission was not sent during validation to avoid creating an unsolicited test report.
+- Docker Desktop did not start, so local Supabase emulation remains unavailable; it is not required for the deployed remote service.
+
+## External actions required
+
+- Deploy the updated web frontend to GitHub Pages before external reporters use the public URL.
+- Provide authenticated staff credentials only when the restricted review endpoint is exercised; never share passwords with the assistant.
+
+## Validation
+- Run `npm run typecheck`
+- Run `npm test`
+- Run `npm run build:web`
+- Run `npm run build`
