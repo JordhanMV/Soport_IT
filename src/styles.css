@@ -137,7 +137,9 @@ button, input, select, textarea { font: inherit; }
 .card-heading p,.card-heading span { display:block; margin:4px 0 0; color:var(--muted); font-size:12px; }
 .card-content { padding:18px 19px; }
 .kpi-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:13px; margin-bottom:20px; }
-.kpi-card { padding:16px 18px; background:var(--surface); border:1px solid var(--border); border-radius:9px; box-shadow:0 1px 2px #1018280a; }
+.kpi-card { display:block; padding:16px 18px; color:inherit; text-decoration:none; background:var(--surface); border:1px solid var(--border); border-radius:9px; box-shadow:0 1px 2px #1018280a; transition:transform .15s ease, box-shadow .15s ease; }
+.kpi-card:hover { transform:translateY(-2px); box-shadow:0 4px 10px #10182814; }
+.kpi-card:focus-visible { outline:2px solid var(--primary); outline-offset:3px; }
 .kpi-card--blue { border-top:3px solid #3478d4; }
 .kpi-card--teal { border-top:3px solid #0e9f9a; }
 .kpi-card--violet { border-top:3px solid #8661c5; }

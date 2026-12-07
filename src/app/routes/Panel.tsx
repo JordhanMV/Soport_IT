@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Spinner } from '@fluentui/react-components'
-import { Desktop20Regular, People20Regular, Memory16Regular, ArrowRight20Regular, Add20Regular, ArrowClockwise20Regular, Building20Regular } from '@fluentui/react-icons'
+import { Desktop20Regular, People20Regular, ArrowRight20Regular, Add20Regular, ArrowClockwise20Regular, Building20Regular } from '@fluentui/react-icons'
 import { Link, useNavigate } from 'react-router-dom'
 import { inventoryApi } from '../../api'
 import type { DashboardSummary, Equipment, EquipmentStatus, Person } from '../../shared/types'
@@ -39,11 +39,10 @@ export function Panel() {
       ) : summary && (
         <>
           <section className="kpi-grid" aria-label="Resumen del inventario">
-            <Kpi label="Personas activas" value={summary.peopleCount} detail="En el directorio" icon={<People20Regular />} tone="blue" />
-            <Kpi label="Equipos" value={summary.equipmentCount} detail="Computadoras y periféricos" icon={<Desktop20Regular />} tone="teal" />
-            <Kpi label="Componentes" value={summary.componentCount} detail="Piezas registradas" icon={<Memory16Regular />} tone="violet" />
-            <Kpi label="En mantenimiento" value={summary.maintenancePending} detail="Requieren atención" icon={<span className="unassigned-icon">!</span>} warn={summary.maintenancePending > 0} tone="amber" />
-            <Kpi label="Sin asignar" value={summary.unassignedEquipment} detail="Disponibles para asignar" icon={<span className="unassigned-icon">↗</span>} warn={summary.unassignedEquipment > 0} tone="slate" />
+            <Kpi to="/personas" label="Personas activas" value={summary.peopleCount} detail="En el directorio" icon={<People20Regular />} tone="blue" />
+            <Kpi to="/equipos" label="Equipos" value={summary.equipmentCount} detail="Computadoras y periféricos" icon={<Desktop20Regular />} tone="teal" />
+            <Kpi to="/mantenimientos" label="En mantenimiento" value={summary.maintenancePending} detail="Requieren atención" icon={<span className="unassigned-icon">!</span>} warn={summary.maintenancePending > 0} tone="amber" />
+            <Kpi to="/equipos?sinAsignar=true" label="Sin asignar" value={summary.unassignedEquipment} detail="Disponibles para asignar" icon={<span className="unassigned-icon">↗</span>} warn={summary.unassignedEquipment > 0} tone="slate" />
           </section>
           <div className="dashboard-insights">
             <section className="card dashboard-card">
@@ -55,7 +54,6 @@ export function Panel() {
                   <MetricBar key={key} label={label} value={summary.equipmentStatusCounts[key]} total={summary.equipmentCount} tone={tone} />
                 ))}
               </div>
-              <div className="dashboard-total"><span>Componentes registrados</span><strong>{summary.componentCount}</strong></div>
             </section>
             <section className="card dashboard-card">
               <div className="card-heading">
@@ -98,7 +96,6 @@ export function Panel() {
           </div>
           <div className="quick-links">
             <Link to="/personas"><People20Regular /> Directorio de personas <ArrowRight20Regular /></Link>
-            <Link to="/componentes"><Memory16Regular /> Administrar componentes <ArrowRight20Regular /></Link>
             <Link to="/areas"><Building20Regular /> Administrar áreas <ArrowRight20Regular /></Link>
           </div>
         </>
@@ -114,8 +111,8 @@ const statusRows: { label: string; key: EquipmentStatus; tone: string }[] = [
   { label: 'Dados de baja', key: 'Baja', tone: 'danger' },
 ]
 
-function Kpi({ label, value, detail, icon, warn, tone }: { label: string; value: number; detail: string; icon: import('react').ReactNode; warn?: boolean; tone: string }) {
-  return <article className={`kpi-card kpi-card--${tone}`}><div className="kpi-top"><span>{label}</span><span className="kpi-icon">{icon}</span></div><div className="kpi-value">{value}</div><div className={`kpi-foot${warn ? ' warning-text' : ''}`}>{detail}</div></article>
+function Kpi({ to, label, value, detail, icon, warn, tone }: { to: string; label: string; value: number; detail: string; icon: import('react').ReactNode; warn?: boolean; tone: string }) {
+  return <Link to={to} className={`kpi-card kpi-card--${tone}`} aria-label={`${label}: ${value}. ${detail}`}><div className="kpi-top"><span>{label}</span><span className="kpi-icon">{icon}</span></div><div className="kpi-value">{value}</div><div className={`kpi-foot${warn ? ' warning-text' : ''}`}>{detail}</div></Link>
 }
 
 function MetricBar({ label, value, total, tone }: { label: string; value: number; total: number; tone: string }) {

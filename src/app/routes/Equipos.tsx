@@ -29,6 +29,8 @@ export function Equipos() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const onlyUnassigned = searchParams.get('sinAsignar') === 'true'
+  const visibleRows = onlyUnassigned ? rows.filter((item) => item.personId === null) : rows
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -90,16 +92,16 @@ export function Equipos() {
     </PageHeader>
     <Feedback error={error && !open ? error : ''} />
     <section className="card">
-      <div className="card-heading"><div><h2>Listado de equipos</h2><p>{rows.length} {rows.length === 1 ? 'equipo registrado' : 'equipos registrados'}</p></div></div>
+      <div className="card-heading"><div><h2>{onlyUnassigned ? 'Equipos sin asignar' : 'Listado de equipos'}</h2><p>{visibleRows.length} {visibleRows.length === 1 ? 'equipo registrado' : 'equipos registrados'}</p></div>{onlyUnassigned && <Button appearance="subtle" onClick={() => setSearchParams({})}>Ver todos los equipos</Button>}</div>
       <div className="toolbar">
         <Input className="toolbar-search" contentBefore={<Search20Regular />} value={query} onChange={(_, data) => setQuery(data.value)} placeholder="Buscar por identificador, serie, IP, persona o CPU" aria-label="Buscar equipos" />
         <span className="count-label">Inventario local</span>
       </div>
-      {loading ? <div className="loading"><Spinner label="Cargando equipos…" /></div> : rows.length === 0 ? (
-        <EmptyState title={query ? 'Sin coincidencias' : 'Aún no hay equipos'} detail={query ? 'Prueba con otro identificador o persona.' : 'Registra una computadora para iniciar el inventario.'} />
+      {loading ? <div className="loading"><Spinner label="Cargando equipos…" /></div> : visibleRows.length === 0 ? (
+        <EmptyState title={onlyUnassigned ? 'No hay equipos sin asignar' : query ? 'Sin coincidencias' : 'Aún no hay equipos'} detail={onlyUnassigned ? 'Todos los equipos tienen una persona asignada.' : query ? 'Prueba con otro identificador o persona.' : 'Registra una computadora para iniciar el inventario.'} />
       ) : <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Equipo</th><th>Tipo</th><th>Número de serie</th><th>Dirección IP</th><th>Sistema operativo</th><th>Persona asignada</th><th>Procesador</th><th>Memoria</th><th>Tarjeta gráfica</th><th>Almacenamiento</th><th>Mantenimiento</th><th>Componentes</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr></thead>
-        <tbody>{rows.map((item) => <tr key={item.id}>
+        <tbody>{visibleRows.map((item) => <tr key={item.id}>
           <td><button className="dashboard-record-button" type="button" aria-haspopup="dialog" aria-label={`Ver información de ${item.assetTag}`} onClick={() => setSelectedEquipment(item)}><strong className="table-primary">{item.assetTag}</strong><span className="table-secondary">{item.areaName || 'Sin área'}</span></button></td>
           <td>{item.deviceType}{item.laptopBrand ? <span className="table-secondary">{item.deviceType === 'Escritorio' ? `Monitor: ${item.laptopBrand}` : item.laptopBrand}</span> : null}</td>
           <td>{item.deviceType === 'Escritorio' || item.deviceType === 'Monitor' ? item.serialNumber || '—' : '—'}</td>
